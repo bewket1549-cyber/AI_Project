@@ -21,6 +21,12 @@ const initialForm = {
   has_face_unlock: "",
 };
 
+const seriesTierExamples = {
+  Budget: "Galaxy M/F, Tecno Spark, Redmi A/C",
+  "Mid-Range": "Galaxy A, OnePlus Nord, Redmi Note",
+  Flagship: "Galaxy S/Ultra, iPhone Pro Max, Xiaomi Ultra",
+};
+
 const labels = {
   en: {
     back: "Back to home",
@@ -48,30 +54,39 @@ const labels = {
     no: "No",
     predict: "Get recommendation",
     predicting: "Predicting...",
-    error: "Could not predict this phone. Check the details and try again.",
+    clear: "Clear phone details",
+    error: "We couldn't generate a recommendation. Review the phone details and try again.",
     predictionRangeNote: "Supported input ranges: price USD {priceMin}–{priceMax}, RAM {ramMin}–{ramMax} GB, storage {storageMin}–{storageMax} GB, battery {batteryMin}–{batteryMax} mAh, and refresh rate {refreshMin}–{refreshMax} Hz.",
-    tierPriceNote: "For {tier} phones, the allowed price range is USD {priceMin}–{priceMax}.",
+    tierPriceNote: "Typical {tier} phone prices range from USD {priceMin} to {priceMax}.",
+    priceBelowTierMinimum: "This price is below the typical minimum for {tier} phones and may indicate a counterfeit. Verify the phone and price before continuing. Typical prices start at USD {priceMin}.",
+    priceAboveTierMaximum: "This price is above the typical {tier} range. It lowers the recommendation only if it also exceeds the catalog benchmark for similar phones.",
     result: "Random Forest recommendation",
     recommended: "Recommended",
     notRecommended: "Not Recommended",
-    confidence: "Random Forest confidence",
-    forestPrediction: "Random Forest prediction",
+    confidence: "Recommendation confidence",
+    forestPrediction: "Random Forest prediction before price adjustment",
     howItWorksTitle: "How the Random Forest works",
-    confidenceNote: "This is the model's predicted-class probability, not a phone quality rating.",
-    classProbabilities: "Class probabilities",
+    confidenceNote: "This is the higher class probability after any price adjustment. It is not calibrated certainty or a phone quality rating.",
+    classProbabilities: "Final class probabilities",
     whyResult: "Why did it predict this?",
-    noFactors: "No single input differed materially from its typical training-set value; the forest combines multiple fields.",
-    forestDecisionWhy: "The final decision comes from the Random Forest; comparisons below show how its probability changes for individual attributes.",
+    noFactors: "No individual detail measurably changed the recommendation compared with its typical training value. The model considers all details together.",
+    forestDecisionWhy: "When the entered price exceeds the benchmark for similar phones, the Random Forest's Recommended probability is multiplied by benchmark price / entered price. If no close matches are available, the selected tier's typical maximum is used.",
+    similarPriceBenchmark: "Price benchmark for similar phones: USD {price}.",
+    fallbackPriceBenchmark: "No similar phones were found. Using the typical tier benchmark: USD {price}.",
+    pricePenalty: "Recommendation probability retained after price adjustment: {ratio}%.",
     factorImpact: "{feature} = {value} (overall model importance: {importance}%) changed the Recommended probability {direction} by {impact} percentage points compared with the typical training value ({baseline}).",
-    factorNoImpact: "{feature} = {value} (overall model importance: {importance}%) made no measurable change to the Recommended probability compared with the typical training value ({baseline}).",
+    priceFactorImpact: "{feature} = {value} (overall model importance: {importance}%) changed the Recommended probability {direction} by {impact} percentage points compared with the typical training value ({baseline}), including the price adjustment.",
+    factorNoImpact: "{feature} = {value} (overall model importance: {importance}%) changed the Recommended probability by less than 0.01 percentage points compared with the typical training value ({baseline}).",
+    priceFactorNoImpact: "{feature} = {value} (overall model importance: {importance}%) changed the Recommended probability by less than 0.01 percentage points compared with the typical training value ({baseline}), including the price adjustment.",
     trainingLabelRate: "Dataset labels: {rate}% Recommended among {count} training phones {scope}.",
     exactValueScope: "with this exact value",
     priceBandScope: "in this price range",
     raised: "up",
     lowered: "down",
-    explanationNote: "A positive change means this value raises the model's estimated Recommended probability versus the typical value; a negative change lowers it. The same value can have a different effect in combination with other attributes. Overall importance is the attribute's share of the forest's impurity-based split importance, not a quality score or user-preference weight. Dataset-label rates are historical associations, not verified quality judgments. These are one-field model what-ifs, not proof of cause; the model learns dataset-provided labels.",
-    howItWorks: "The pipeline fills missing numeric values with training-set medians, encodes categories, and converts camera and display specifications into separate TF-IDF word features. Phone model names are not used to predict recommendations. One Random Forest of 200 decision trees estimates probabilities for Recommended and Not Recommended; the class with the higher probability is selected. Confidence is not calibrated certainty or a measure of phone quality.",
-    optionsError: "Suggestions could not load; you can still enter the values manually.",
+    outsideTrainingRange: "No training phones fall within this price range, so no historical label rate is shown.",
+    explanationNote: "Each bullet compares one input with its typical training value while holding the other entered details and the price benchmark fixed. A positive change raises the Recommended probability; a negative change lowers it. These comparisons describe model behavior, not causes or verified phone quality. Overall model importance describes the feature's contribution to tree splits, not the direction or size of its effect here. Dataset label rates are historical associations, not quality judgments.",
+    howItWorks: "The pipeline fills missing numeric values with training-set medians, encodes categories, and converts camera and display specifications into separate TF-IDF word features. Phone model names are not used to predict recommendations. A Random Forest of 200 decision trees produces the initial class probabilities. The price benchmark is the median price of up to five catalog phones with similar submitted specifications; if no close matches exist, the selected tier's typical maximum is used. When price exceeds the benchmark, the initial Recommended probability is multiplied by benchmark price / entered price, and Not Recommended becomes the remainder. The final recommendation uses these adjusted probabilities. Displayed confidence is their maximum and is not calibrated certainty or a phone quality score.",
+    optionsError: "Suggestions are temporarily unavailable. You can still enter details manually.",
   },
   am: {
     back: "ወደ መነሻ ተመለስ",
@@ -99,30 +114,39 @@ const labels = {
     no: "አይ",
     predict: "ምክር ያግኙ",
     predicting: "በመተንበይ ላይ...",
-    error: "የስልኩን ትንበያ ማዘጋጀት አልተቻለም። መረጃዎቹን አረጋግጠው እንደገና ይሞክሩ።",
+    clear: "የስልክ መረጃውን አጽዳ",
+    error: "ምክሩን ማዘጋጀት አልተቻለም። የስልኩን መረጃ አረጋግጠው እንደገና ይሞክሩ።",
     predictionRangeNote: "የተደገፉ የግቤት ክልሎች፦ ዋጋ USD {priceMin}–{priceMax}፣ RAM {ramMin}–{ramMax} GB፣ ማከማቻ {storageMin}–{storageMax} GB፣ ባትሪ {batteryMin}–{batteryMax} mAh እና የማደሻ ፍጥነት {refreshMin}–{refreshMax} Hz።",
-    tierPriceNote: "ለ{tier} ስልኮች የተፈቀደው የዋጋ ክልል USD {priceMin}–{priceMax} ነው።",
+    tierPriceNote: "የ{tier} ስልኮች የተለመደ ዋጋ USD {priceMin} እስከ {priceMax} ነው።",
+    priceBelowTierMinimum: "ይህ ዋጋ ለ{tier} ስልኮች ከተለመደው ዝቅተኛ ዋጋ በታች ነው፤ የሐሰት ምርት ሊሆን ይችላል። ከመቀጠልዎ በፊት ስልኩንና ዋጋውን ያረጋግጡ። የተለመደው ዋጋ USD {priceMin} ይጀምራል።",
+    priceAboveTierMaximum: "ይህ ዋጋ ከ{tier} ስልኮች የተለመደ ክልል በላይ ነው። ከተመሳሳይ ስልኮች የካታሎግ መለኪያ ከበለጠ ብቻ ምክሩን ይቀንሳል።",
     result: "የRandom Forest የስልክ ምክር",
     recommended: "ይመከራል",
     notRecommended: "አይመከርም",
-    confidence: "የRandom Forest እምነት",
-    forestPrediction: "የRandom Forest ትንበያ",
+    confidence: "የምክር እምነት",
+    forestPrediction: "የዋጋ ማስተካከያ ከመደረጉ በፊት የRandom Forest ትንበያ",
     howItWorksTitle: "Random Forest እንዴት ይሰራል?",
-    confidenceNote: "ይህ የሞዴሉ የተመረጠው ውጤት ዕድል ነው፤ የስልኩ ጥራት ውጤት አይደለም።",
-    classProbabilities: "የምድብ ዕድሎች",
+    confidenceNote: "ይህ ከማንኛውም የዋጋ ማስተካከያ በኋላ ከሁለቱ የምድብ ዕድሎች ከፍተኛው ነው። የተረጋገጠ እርግጠኝነት ወይም የስልክ ጥራት መለኪያ አይደለም።",
+    classProbabilities: "የመጨረሻ የምድብ ዕድሎች",
+    similarPriceBenchmark: "ተመሳሳይ መግለጫ ያላቸው ስልኮች የካታሎግ ዋጋ፦ USD {price}።",
+    fallbackPriceBenchmark: "በቂ ተመሳሳይ ስልክ ስላልተገኘ የደረጃው የዋጋ መለኪያ ተጠቅሟል፦ USD {price}።",
+    pricePenalty: "ከዋጋ ማስተካከያ በኋላ የቀረው የሚመከራል ዕድል፦ {ratio}%.",
+    factorImpact: "{feature} = {value} (የሞዴሉ አጠቃላይ አስፈላጊነት፦ {importance}%) የሚመከራል ዕድልን ከተለመደው የስልጠና እሴት ({baseline}) ጋር ሲነጻጸር {direction} {impact} በመቶ ነጥብ ቀይሮታል።",
+    priceFactorImpact: "{feature} = {value} (የሞዴሉ አጠቃላይ አስፈላጊነት፦ {importance}%) የሚመከራል ዕድልን ከተለመደው የስልጠና እሴት ({baseline}) ጋር ሲነጻጸር {direction} {impact} በመቶ ነጥብ ቀይሮታል፤ የዋጋ ማስተካከያውንም ያካትታል።",
+    factorNoImpact: "{feature} = {value} (የሞዴሉ አጠቃላይ አስፈላጊነት፦ {importance}%) ከተለመደው የስልጠና እሴት ({baseline}) ጋር ሲነጻጸር ከ0.01 በመቶ ነጥብ ያነሰ ለውጥ አሳይቷል።",
+    priceFactorNoImpact: "{feature} = {value} (የሞዴሉ አጠቃላይ አስፈላጊነት፦ {importance}%) ከተለመደው የስልጠና እሴት ({baseline}) ጋር ሲነጻጸር ከ0.01 በመቶ ነጥብ ያነሰ ለውጥ አሳይቷል፤ የዋጋ ማስተካከያውንም ያካትታል።",
+    outsideTrainingRange: "በዚህ የዋጋ ክልል ውስጥ የስልጠና ስልኮች የሉም፤ ስለዚህ ታሪካዊ የመለያ መጠን አይታይም።",
     whyResult: "ለምን ይህን ውጤት መረጠ?",
-    noFactors: "አንድም መረጃ ከስልጠና ዳታው የተለመደ እሴት በትልቅ ልዩነት አልተለየም፤ Random Forest ብዙ መረጃዎችን በአንድነት ይጠቀማል።",
-    forestDecisionWhy: "የመጨረሻው ውሳኔ በRandom Forest የተሰጠ ነው፤ ከታች ያሉት ንጽጽሮች እያንዳንዱ መረጃ የሞዴሉን ዕድል እንዴት እንደሚቀይር ያሳያሉ።",
-    factorImpact: "{feature} = {value} (አጠቃላይ የሞዴል አስፈላጊነት፦ {importance}%) የሚመከራል ዕድልን ከተለመደው የስልጠና እሴት ({baseline}) ጋር ሲነጻጸር {direction} {impact} በመቶ ነጥብ ቀይሮታል።",
-    factorNoImpact: "{feature} = {value} (አጠቃላይ የሞዴል አስፈላጊነት፦ {importance}%) ከተለመደው የስልጠና እሴት ({baseline}) ጋር ሲነጻጸር በሚመከራል ዕድል ላይ ሊለካ የሚችል ለውጥ አላመጣም።",
+    noFactors: "አንድም መረጃ በማሳያው ትክክለኛነት የዋጋ ማስተካከያ ያደረገውን የምክር ዕድል አልቀየረም። ሞዴሉ ሁሉንም መረጃዎች በአንድነት ይመዝናል።",
+    forestDecisionWhy: "የገባው ዋጋ ተመሳሳይ ስልኮች ከሚሸጡበት የካታሎግ መለኪያ ሲበልጥ የRandom Forest የሚመከራል ዕድል በመለኪያ ዋጋ/በገባው ዋጋ ይባዛል። ተመሳሳይ ስልኮች ካልተገኙ የተመረጠው ደረጃ የተለመደ ከፍተኛ ዋጋ ይጠቀማል።",
     trainingLabelRate: "የዳታሴት መለያዎች፦ ከ{count} የስልጠና ስልኮች {rate}% ይመከራል ተብለዋል {scope}።",
     exactValueScope: "በዚህ ትክክለኛ እሴት",
     priceBandScope: "በዚህ የዋጋ ክልል",
     raised: "ከፍ",
     lowered: "ዝቅ",
-    explanationNote: "አዎንታዊ ለውጥ ይህ እሴት ከተለመደው እሴት ጋር ሲነጻጸር የሞዴሉን የሚመከራል ዕድል ከፍ እንደሚያደርግ ያሳያል፤ አሉታዊ ለውጥ ደግሞ ዕድሉን ያሳንሳል። አንድ እሴት ከሌሎች መረጃዎች ጋር ባለው ግንኙነት የተለያየ ተፅዕኖ ሊኖረው ይችላል። አጠቃላይ አስፈላጊነት በዛፎቹ የተሰጠውን የንጽጽር አስፈላጊነት ድርሻ ያሳያል፤ የጥራት ወይም የተጠቃሚ ምርጫ ክብደት አይደለም። የዳታሴት መለያ መጠኖች በዳታው ውስጥ ያለ ታሪካዊ ግንኙነት ናቸው እንጂ የስልክ ጥራት የተረጋገጠ ፍርድ አይደሉም። እነዚህ የአንድ መረጃ ምናባዊ ለውጦች ናቸው እንጂ መንስኤን አያረጋግጡም፤ ሞዴሉ በዳታሴት መለያዎች ይማራል።",
-    howItWorks: "ሂደቱ የጎደሉ ቁጥራዊ እሴቶችን በስልጠና ዳታ ሚዲያን ይሞላል፣ ምድቦችን ያመሳጥራል፣ የካሜራ እና የስክሪን መግለጫዎችን ወደ TF-IDF ቃላት ይቀይራል። የስልክ ሞዴል ስም ትንበያውን ለማድረግ አይጠቀምም። አንድ Random Forest ከ200 የውሳኔ ዛፎች የተገኙ ዕድሎችን ያሰላል፤ ከፍተኛ ዕድል ያለው ምድብ ይመረጣል። እምነት የስልክ ጥራት መለኪያ ወይም ፍጹም እርግጠኝነት አይደለም።",
-    optionsError: "የምርጫ ጥቆማዎች አልተጫኑም፤ መረጃዎቹን በእጅ ማስገባት ይችላሉ።",
+    explanationNote: "እያንዳንዱ ነጥብ አንድን መረጃ ከተለመደው የስልጠና እሴት ጋር ሲያነጻጽር ሌሎቹን የገቡ መረጃዎችና የዋጋ መለኪያውን እንዳሉ ይይዛል። አዎንታዊ ለውጥ የሚመከራል ዕድልን ከፍ ያደርጋል፤ አሉታዊ ለውጥ ያሳንሳል። እነዚህ የሞዴሉን ባህሪ ያሳያሉ እንጂ መንስኤ ወይም የስልክ ጥራት የተረጋገጠ ፍርድ አይደሉም። አጠቃላይ አስፈላጊነት በስልጠና ዳታ ውስጥ ባሉ የዛፍ ውሳኔዎች ላይ ያለውን አስተዋጽኦ እንጂ የዚህ ስልክ ውጤት አቅጣጫ ወይም መጠን አይደለም። የታሪካዊ መለያ መጠኖች የስልጠና ዳታን ብቻ ይገልጻሉ።",
+    howItWorks: "ሂደቱ የጎደሉ ቁጥራዊ እሴቶችን በስልጠና ዳታ መካከለኛ እሴቶች ይሞላል፣ ምድቦችን ያስተካክላል፣ የካሜራና ስክሪን መግለጫዎችንም ይተነትናል። የስልክ ሞዴል ስም ለትንበያ አይጠቀምም። 200 ዛፎች ያሉት Random Forest የመጀመሪያ የምድብ ዕድሎችን ያሰላል። የዋጋ መለኪያው ተመሳሳይ መግለጫ ካላቸው እስከ አምስት የካታሎግ ስልኮች መካከለኛ ዋጋ ነው፤ እነዚህ ካልተገኙ የተመረጠው ደረጃ የተለመደ ከፍተኛ ዋጋ ይጠቀማል። ዋጋው ከመለኪያው በላይ ከሆነ የመጀመሪያው የሚመከራል ዕድል በመለኪያ/ዋጋ ይባዛል፤ የማይመከር ዕድሉም ቀሪው ይሆናል። የመጨረሻው ምክር በተስተካከሉ ዕድሎች ላይ ይመሰረታል። የእምነት ውጤቱ ከተስተካከሉ ዕድሎች ከፍተኛው ነው፤ የተረጋገጠ እርግጠኝነት ወይም የስልክ ጥራት መለኪያ አይደለም።",
+    optionsError: "ጥቆማዎቹ ለጊዜው አይገኙም። መረጃዎቹን በእጅ ማስገባት ይችላሉ።",
   },
 };
 
@@ -180,6 +204,15 @@ function PredictionPage({ language, onBack }) {
         .replace("{priceMin}", formatRangeValue(tierPriceRange.minimum))
         .replace("{priceMax}", formatRangeValue(tierPriceRange.maximum))
     : "";
+  const enteredPrice = form.price_usd === "" ? null : Number(form.price_usd);
+  const priceBelowTierMinimum = tierPriceRange
+    && enteredPrice !== null
+    && Number.isFinite(enteredPrice)
+    && enteredPrice < tierPriceRange.minimum;
+  const priceAboveTierMaximum = tierPriceRange
+    && enteredPrice !== null
+    && Number.isFinite(enteredPrice)
+    && enteredPrice > tierPriceRange.maximum;
   useEffect(() => {
     let active = true;
     axios.get(`${API_URL}/phones/options`)
@@ -199,8 +232,23 @@ function PredictionPage({ language, onBack }) {
     setError("");
   };
 
+  const clearForm = () => {
+    setForm({ ...initialForm });
+    setResult(null);
+    setError("");
+  };
+
   const submit = async (event) => {
     event.preventDefault();
+    if (priceBelowTierMinimum) {
+      setResult(null);
+      setError(
+        text.priceBelowTierMinimum
+          .replace("{tier}", form.series_tier)
+          .replace("{priceMin}", formatRangeValue(tierPriceRange.minimum))
+      );
+      return;
+    }
     setLoading(true);
     setError("");
     setResult(null);
@@ -287,7 +335,9 @@ function PredictionPage({ language, onBack }) {
           ? options.series_tiers
           : ["Budget", "Mid-Range", "Flagship"]
         ).map((tier) => (
-          <option key={tier} value={tier}>{tier}</option>
+          <option key={tier} value={tier}>
+            {tier} ({seriesTierExamples[tier]})
+          </option>
         ))}
       </select>
     </div>
@@ -315,15 +365,7 @@ function PredictionPage({ language, onBack }) {
               {field("model", text.model)}
               {field("brand", text.brand, "text", options.brands || [])}
               {seriesTierSelect()}
-              {field(
-                "price_usd",
-                text.price,
-                "number",
-                [],
-                tierPriceRange
-                  ? { min: tierPriceRange.minimum, max: tierPriceRange.maximum }
-                  : inputRange("price_usd")
-              )}
+              {field("price_usd", text.price, "number", [], inputRange("price_usd"))}
               {field("processor", text.processor, "text", options.processors || [])}
               {field("ram_gb", text.ram, "number", options.ram_gb || [], inputRange("ram_gb"))}
               {field("storage_gb", text.storage, "number", options.storage_gb || [], inputRange("storage_gb"))}
@@ -340,11 +382,28 @@ function PredictionPage({ language, onBack }) {
               <p className="prediction-hint">{predictionRangeNote}</p>
             )}
             {tierPriceNote && <p className="prediction-hint">{tierPriceNote}</p>}
+            {priceBelowTierMinimum && (
+              <p className="validation-message" role="alert">
+                {text.priceBelowTierMinimum
+                  .replace("{tier}", form.series_tier)
+                  .replace("{priceMin}", formatRangeValue(tierPriceRange.minimum))}
+              </p>
+            )}
+            {priceAboveTierMaximum && (
+              <p className="prediction-hint" role="status">
+                {text.priceAboveTierMaximum.replace("{tier}", form.series_tier)}
+              </p>
+            )}
             {optionsError && <p className="prediction-hint">{text.optionsError}</p>}
             {error && <p className="error-message" role="alert">{error}</p>}
-            <button className="search-button prediction-submit" type="submit" disabled={loading}>
-              {loading ? text.predicting : text.predict}
-            </button>
+            <div className="prediction-form-actions">
+              <button className="search-button prediction-submit" type="submit" disabled={loading}>
+                {loading ? text.predicting : text.predict}
+              </button>
+              <button className="clear-button prediction-clear" type="button" onClick={clearForm}>
+                {text.clear}
+              </button>
+            </div>
           </form>
 
           {result && (
@@ -358,6 +417,18 @@ function PredictionPage({ language, onBack }) {
                 </h2>
                 <p>{text.confidence}: {result.confidence}%</p>
                 <p>{text.confidenceNote}</p>
+                <p>
+                  {(result.price_benchmark_source === "similar_phones"
+                    ? text.similarPriceBenchmark
+                    : text.fallbackPriceBenchmark)
+                    .replace("{price}", formatRangeValue(result.price_benchmark_usd))}
+                </p>
+                <p>
+                  {text.pricePenalty.replace(
+                    "{ratio}",
+                    (result.price_penalty_ratio * 100).toFixed(1)
+                  )}
+                </p>
                 <p>{text.forestPrediction}: {result.random_forest_prediction}</p>
                 <p>
                   {text.classProbabilities}: {text.recommended}{" "}
@@ -373,9 +444,13 @@ function PredictionPage({ language, onBack }) {
                   <ul>
                     {result.explanation_factors.map((factor) => (
                       <li key={factor.feature}>
-                        {(factor.impact_percentage_points === 0
-                          ? text.factorNoImpact
-                          : text.factorImpact)
+                        {(factor.price_adjustment_included
+                          ? factor.impact_percentage_points === 0
+                            ? text.priceFactorNoImpact
+                            : text.priceFactorImpact
+                          : factor.impact_percentage_points === 0
+                            ? text.factorNoImpact
+                            : text.factorImpact)
                           .replace("{feature}", featureLabels[factor.feature] || factor.feature)
                           .replace("{value}", factor.value)
                           .replace("{baseline}", factor.baseline_value)
@@ -398,6 +473,11 @@ function PredictionPage({ language, onBack }) {
                                   ? text.priceBandScope
                                   : text.exactValueScope
                               )}
+                          </span>
+                        )}
+                        {factor.training_label_scope === "outside_training_range" && (
+                          <span className="prediction-impact-evidence">
+                            {" "}{text.outsideTrainingRange}
                           </span>
                         )}
                       </li>

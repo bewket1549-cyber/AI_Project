@@ -27,15 +27,13 @@ beforeEach(() => {
           display_specs: ["6.7 inches, 1084 x 2412 px, 120 Hz Display"],
           camera_specs: ["50 MP + 50 MP Dual Rear & 32 MP Front Camera"],
           network_connectivities: ["Dual Sim, 3G, 4G, 5G, VoLTE, Wi-Fi"],
-          memories: ["Memory Card supported"],
-          ratings: [73],
           has_fingerprint: ["Not listed", "Yes", "No"],
           has_face_unlock: ["Not listed", "Yes", "No"],
           prices: [252.3],
           min_price: 6.83,
           max_price: mockCatalogMaxPrice,
           prediction_input_ranges: {
-            price_usd: { minimum: 60, maximum: 1500 },
+            price_usd: { minimum: 60, maximum: 10000 },
             ram_gb: { minimum: 2, maximum: 24 },
             storage_gb: { minimum: 32, maximum: 1024 },
             battery_mah: { minimum: 4000, maximum: 6000 },
@@ -56,6 +54,7 @@ beforeEach(() => {
         model: "Nothing Phone 2a",
         price_usd: 252.3,
         search_count: 5,
+        recommendation_score: 88,
       }] } });
     }
     if (url.endsWith("/admin/phones")) {
@@ -88,7 +87,6 @@ beforeEach(() => {
             camera_spec: "50 MP + 50 MP Dual Rear & 32 MP Front Camera",
             processor: "Dimensity 7200 Pro",
             specification: "5G, Wi-Fi",
-            memory: "Memory Card supported",
             has_fingerprint: "Not listed",
             has_face_unlock: "Not listed",
             brand: "Example",
@@ -104,7 +102,9 @@ beforeEach(() => {
   });
 
   axios.post.mockImplementation((url, payload) => Promise.resolve({
-    data: url.endsWith("/recommendation")
+    data: url.endsWith("/rating")
+      ? { phone_id: 2, rating: 80, rating_count: 2 }
+      : url.endsWith("/recommendation")
       ? {
           phone_id: 2,
           model: "Nothing Phone 2a",
@@ -142,7 +142,11 @@ beforeEach(() => {
             recommendation: "Not Recommended",
             recommended: false,
             confidence: 55,
+            price_benchmark_usd: 250,
+            price_benchmark_source: "similar_phones",
+            price_penalty_ratio: 0.8361,
             random_forest_prediction: "Not Recommended",
+            random_forest_class_probabilities: { Recommended: 53.8, "Not Recommended": 46.2 },
             class_probabilities: { Recommended: 45, "Not Recommended": 55 },
             explanation_factors: [{
               feature: "Price_USD",
@@ -150,6 +154,7 @@ beforeEach(() => {
               baseline_value: "250",
               importance_percentage: 6.5,
               impact_percentage_points: -4.5,
+              price_adjustment_included: true,
               training_label_recommendation_rate: null,
               training_label_phone_count: 0,
               training_label_scope: "exact_value",
@@ -247,19 +252,25 @@ test("new-phone prediction explains the Random Forest result and confidence", as
   Object.entries(values).forEach(([label, value]) => {
     fireEvent.change(screen.getByLabelText(label), { target: { value } });
   });
-  expect(screen.getByLabelText("Price (USD)")).toHaveAttribute("min", "180");
-  expect(screen.getByLabelText("Price (USD)")).toHaveAttribute("max", "600");
-  expect(screen.getByText("For Mid-Range phones, the allowed price range is USD 180–600.")).toBeInTheDocument();
+  expect(screen.getByLabelText("Price (USD)")).toHaveAttribute("min", "60");
+  expect(screen.getByLabelText("Price (USD)")).toHaveAttribute("max", "10000");
+  expect(screen.getByLabelText("RAM (GB)")).toHaveAttribute("min", "2");
+  fireEvent.change(screen.getByLabelText("Price (USD)"), { target: { value: "-1" } });
+  expect(screen.getByLabelText("Price (USD)").validity.rangeUnderflow).toBe(true);
+  fireEvent.change(screen.getByLabelText("Price (USD)"), { target: { value: "299" } });
+  expect(screen.getByText("Typical Mid-Range phone prices range from USD 180 to 600.")).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Fingerprint sensor"), { target: { value: "Yes" } });
   fireEvent.change(screen.getByLabelText("Face unlock"), { target: { value: "No" } });
   fireEvent.click(screen.getByRole("button", { name: "Get recommendation" }));
 
   expect(await screen.findByRole("heading", { name: "Not Recommended" })).toBeInTheDocument();
-  expect(screen.getByText("Random Forest confidence: 55%")).toBeInTheDocument();
+  expect(screen.getByText("Recommendation confidence: 55%")).toBeInTheDocument();
   expect(screen.getByText(/Recommended 45% · Not Recommended 55%/)).toBeInTheDocument();
-  expect(screen.getByText(/Price \(USD\) = 299 \(overall model importance: 6.5%\) changed the Recommended probability down by 4.5 percentage points compared with the typical training value \(250\)/)).toBeInTheDocument();
-  expect(screen.getByText(/positive change means this value raises the model's estimated Recommended probability/)).toBeInTheDocument();
-  expect(screen.getByText(/The final decision comes from the Random Forest/)).toBeInTheDocument();
+  expect(screen.getByText("Recommendation probability retained after price adjustment: 83.6%.")).toBeInTheDocument();
+  expect(screen.getByText(/Price \(USD\) = 299 \(overall model importance: 6.5%\) changed the Recommended probability down by 4.5 percentage points compared with the typical training value \(250\), including the price adjustment/)).toBeInTheDocument();
+  expect(screen.getByText(/Each bullet compares one input with its typical training value/)).toBeInTheDocument();
+  expect(screen.getByText(/Random Forest's Recommended probability is multiplied by benchmark price \/ entered price/)).toBeInTheDocument();
+  expect(screen.queryByText(/Random Forest probabilities before price adjustment/)).not.toBeInTheDocument();
   expect(screen.getByText("How the Random Forest works")).toBeInTheDocument();
   expect(screen.queryByText(/closest phones/)).not.toBeInTheDocument();
   expect(screen.queryByText(/test scores/)).not.toBeInTheDocument();
@@ -291,6 +302,9 @@ test("new-phone prediction explains the Random Forest result and confidence", as
     expect(predictionPayload).not.toHaveProperty(field);
   });
   expect(predictionPayload).not.toHaveProperty("rating");
+  fireEvent.click(screen.getByRole("button", { name: "Clear phone details" }));
+  expect(screen.getByLabelText("Phone model")).toHaveValue("");
+  expect(screen.queryByRole("heading", { name: "Not Recommended" })).not.toBeInTheDocument();
 });
 
 test("low-spec prediction results are explained by the Random Forest", async () => {
@@ -299,7 +313,7 @@ test("low-spec prediction results are explained by the Random Forest", async () 
   await screen.findByRole("heading", { name: "Predict a phone recommendation" });
   await waitFor(() => {
     expect(screen.getByLabelText("Price (USD)")).toHaveAttribute("min", "60");
-    expect(screen.getByLabelText("Price (USD)")).toHaveAttribute("max", "1500");
+    expect(screen.getByLabelText("Price (USD)")).toHaveAttribute("max", "10000");
   });
   expect(screen.getByText(/Supported input ranges/)).toBeInTheDocument();
   const values = {
@@ -321,7 +335,7 @@ test("low-spec prediction results are explained by the Random Forest", async () 
     fireEvent.change(screen.getByLabelText(label), { target: { value } });
   });
   expect(screen.getByLabelText("Price (USD)")).toHaveAttribute("min", "60");
-  expect(screen.getByLabelText("Price (USD)")).toHaveAttribute("max", "175");
+  expect(screen.getByLabelText("Price (USD)")).toHaveAttribute("max", "10000");
   fireEvent.change(screen.getByLabelText("Fingerprint sensor"), { target: { value: "No" } });
   fireEvent.change(screen.getByLabelText("Face unlock"), { target: { value: "No" } });
   expect(document.querySelector(".prediction-form").checkValidity()).toBe(true);
@@ -339,9 +353,40 @@ test("low-spec prediction results are explained by the Random Forest", async () 
   expect(predictionResponse.data).not.toHaveProperty("safeguards_applied");
 
   expect(await screen.findByRole("heading", { name: "Not Recommended" })).toBeInTheDocument();
-  expect(screen.getByText("Random Forest prediction: Not Recommended")).toBeInTheDocument();
-  expect(screen.getByText(/The final decision comes from the Random Forest/)).toBeInTheDocument();
+  expect(screen.getByText("Random Forest prediction before price adjustment: Not Recommended")).toBeInTheDocument();
+  expect(screen.getByText(/Random Forest's Recommended probability is multiplied by benchmark price \/ entered price/)).toBeInTheDocument();
   expect(screen.queryByText(/minimum/)).not.toBeInTheDocument();
+});
+
+test("series-tier pricing warns below the minimum and explains higher-price penalties", async () => {
+  render(<App />);
+  fireEvent.click(screen.getByRole("button", { name: "Predict a new phone" }));
+  await screen.findByRole("heading", { name: "Predict a phone recommendation" });
+
+  fireEvent.change(screen.getByLabelText("Series tier"), {
+    target: { value: "Mid-Range" },
+  });
+  fireEvent.change(screen.getByLabelText("Price (USD)"), {
+    target: { value: "100" },
+  });
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "This price is below the typical minimum for Mid-Range phones and may indicate a counterfeit."
+  );
+  expect(screen.getByRole("option", {
+    name: "Mid-Range (Galaxy A, OnePlus Nord, Redmi Note)",
+  })).toBeInTheDocument();
+  expect(screen.getByRole("option", {
+    name: "Flagship (Galaxy S/Ultra, iPhone Pro Max, Xiaomi Ultra)",
+  })).toBeInTheDocument();
+  expect(screen.getByLabelText("Series tier").closest(".prediction-field"))
+    .not.toHaveTextContent(/Flagship \(3:/);
+
+  fireEvent.change(screen.getByLabelText("Price (USD)"), {
+    target: { value: "700" },
+  });
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "This price is above the typical Mid-Range range. It lowers the recommendation only if it also exceeds the catalog benchmark for similar phones."
+  );
 });
 
 test("admin link is available on the welcome page", async () => {
@@ -408,15 +453,28 @@ test("adding a phone refreshes the finder price range", async () => {
   expect(screen.queryByLabelText("Touchscreen")).not.toBeInTheDocument();
   expect(screen.getByLabelText("Fingerprint sensor")).toHaveValue("Not listed");
   expect(screen.getByLabelText("Face unlock")).toHaveValue("Not listed");
+  expect(screen.queryByLabelText("Rating (0-100)")).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Memory / card support")).not.toBeInTheDocument();
+  expect(screen.getByRole("option", {
+    name: "Flagship (Galaxy S/Ultra, iPhone Pro Max, Xiaomi Ultra)",
+  })).toBeInTheDocument();
   expect(document.querySelector(".admin-content")).toHaveClass("admin-content-authenticated");
   expect(document.querySelector(".admin-form")).toBeInTheDocument();
+  expect(screen.getByLabelText("Price (USD)")).toHaveAttribute("min", "0.01");
+  expect(screen.getByLabelText("RAM (GB)")).toHaveAttribute("min", "1");
+  fireEvent.change(screen.getByLabelText("Model"), { target: { value: "temporary" } });
+  fireEvent.change(screen.getByLabelText("Price (USD)"), { target: { value: "-10" } });
+  expect(screen.getByLabelText("Price (USD)").validity.rangeUnderflow).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Clear form" }));
+  expect(screen.getByLabelText("Model")).toHaveValue("");
+  expect(screen.getByLabelText("Price (USD)")).toHaveValue(null);
+  expect(screen.getByLabelText("Series tier")).toHaveValue("Budget");
 
   const newPhone = {
     Model: "New Price Phone",
     Brand: "Example",
     "Series tier": "Budget",
     "Price (USD)": "2400",
-    "Rating (0-100)": "90",
     Processor: "Example processor",
     "Operating system": "Android",
     "RAM (GB)": "12",
@@ -432,7 +490,7 @@ test("adding a phone refreshes the finder price range", async () => {
   mockCatalogMaxPrice = 2400;
   fireEvent.click(screen.getByRole("button", { name: "Create phone" }));
 
-  expect(await screen.findByRole("status")).toHaveTextContent("Phone added.");
+  expect(await screen.findByRole("status")).toHaveTextContent("Phone added to the catalog.");
   expect(axios.post).toHaveBeenCalledWith(
     expect.stringContaining("/admin/phones"),
     expect.objectContaining({
@@ -442,6 +500,8 @@ test("adding a phone refreshes the finder price range", async () => {
     expect.objectContaining({ headers: { "X-Admin-Token": "admin-session-token" } })
   );
   const newPhonePayload = axios.post.mock.calls.find(([url]) => url.endsWith("/admin/phones"))[1];
+  expect(newPhonePayload).not.toHaveProperty("rating");
+  expect(newPhonePayload).not.toHaveProperty("memory");
   expect(newPhonePayload).not.toHaveProperty("condition");
   expect(newPhonePayload).not.toHaveProperty("touchscreen");
   expect(newPhonePayload).not.toHaveProperty("data_source");
@@ -485,7 +545,7 @@ test("renders phone matches and switches to Amharic", async () => {
   fireEvent.click(screen.getByRole("button", { name: "አማ" }));
 
   expect(screen.getByRole("heading", { name: "ቀጣዩን ስልክዎን ያግኙ" })).toBeInTheDocument();
-  expect(screen.getByLabelText("ከፍተኛ በጀት (USD)")).toBeInTheDocument();
+  expect(screen.queryByLabelText("ከፍተኛ በጀት (USD)")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: /በዝቅተኛ ዋጋ ያሉ ስልኮችን አሳይ/ })).toBeInTheDocument();
 });
 
@@ -495,17 +555,16 @@ test("unified search combines user-entered attributes in a single request", asyn
   fireEvent.click(screen.getByRole("button", { name: "Find my phone" }));
   await screen.findByRole("heading", { name: "Nothing Phone 2a" });
   fireEvent.change(screen.getByLabelText("RAM"), { target: { value: "8" } });
-  fireEvent.change(screen.getByLabelText("Maximum budget (USD)"), { target: { value: "300" } });
   fireEvent.click(screen.getByRole("button", { name: "Find matching phones" }));
 
   expect(await screen.findByRole("heading", { name: "Nothing Phone 2a" })).toBeInTheDocument();
   const [, request] = lastPhoneSearchRequest();
   expect(request.params.ram_gb).toBe("8");
-  expect(request.params.max_price).toBe("300");
+  expect(request.params).not.toHaveProperty("max_price");
   expect(screen.getByText("Exact Match")).toBeInTheDocument();
 });
 
-test("unified search keeps advanced filters collapsed and supports budget plus specifications", async () => {
+test("unified search keeps advanced filters collapsed and supports specifications", async () => {
   render(<App />);
 
   fireEvent.click(screen.getByRole("button", { name: "Find my phone" }));
@@ -517,28 +576,22 @@ test("unified search keeps advanced filters collapsed and supports budget plus s
   expect(screen.getByLabelText("Battery (mAh)")).toBeVisible();
   expect(screen.getByRole("button", { name: "Find matching phones" })).toBeVisible();
   expect(screen.getByRole("button", { name: "Clear filters" })).toBeVisible();
-  fireEvent.change(screen.getByLabelText("Maximum budget (USD)"), { target: { value: "300" } });
   fireEvent.change(screen.getByLabelText("RAM"), { target: { value: "8" } });
   fireEvent.click(screen.getByRole("button", { name: "Find matching phones" }));
 
   await screen.findByRole("heading", { name: "Nothing Phone 2a" });
   const [, request] = lastPhoneSearchRequest();
-  expect(request.params).toMatchObject({ max_price: "300", ram_gb: "8" });
+  expect(request.params).toMatchObject({ ram_gb: "8" });
+  expect(request.params).not.toHaveProperty("max_price");
   expect(request.params).not.toHaveProperty("min_price");
 });
 
-test("a budget can be combined with any other unified search attributes", async () => {
+test("the attribute search does not show a maximum-budget editor", async () => {
   render(<App />);
 
   fireEvent.click(screen.getByRole("button", { name: "Find my phone" }));
   await screen.findByRole("heading", { name: "Nothing Phone 2a" });
-  fireEvent.change(screen.getByLabelText("Maximum budget (USD)"), { target: { value: "200" } });
-  fireEvent.click(screen.getByRole("button", { name: "Find matching phones" }));
-
-  await screen.findByRole("heading", { name: "Nothing Phone 2a" });
-  const [, request] = lastPhoneSearchRequest();
-  expect(request.params.max_price).toBe("200");
-  expect(request.params).not.toHaveProperty("min_price");
+  expect(screen.queryByLabelText("Maximum budget (USD)")).not.toBeInTheDocument();
 });
 
 test("clicking the lowest-price button sorts the catalog from cheapest to most expensive", async () => {
@@ -567,21 +620,6 @@ test("clicking the highest-price button sorts the catalog from most expensive to
   expect(request.params.sort).toBe("price_desc");
   expect(request.params).not.toHaveProperty("max_price");
   expect(request.params).not.toHaveProperty("min_price");
-});
-
-test("unified search rejects invalid maximum prices", async () => {
-  render(<App />);
-
-  fireEvent.click(screen.getByRole("button", { name: "Find my phone" }));
-  await screen.findByRole("heading", { name: "Nothing Phone 2a" });
-  const initialRequestCount = axios.get.mock.calls.length;
-  fireEvent.change(screen.getByLabelText("Maximum budget (USD)"), { target: { value: "-1" } });
-  fireEvent.click(screen.getByRole("button", { name: "Find matching phones" }));
-
-  expect(await screen.findByRole("alert")).toHaveTextContent(
-    "Enter a valid price greater than zero."
-  );
-  expect(axios.get).toHaveBeenCalledTimes(initialRequestCount);
 });
 
 test("unified search allows an empty query to show the full catalog", async () => {
@@ -644,6 +682,23 @@ test("finder keeps clear filters and per-phone recommendations without a sidebar
   expect(screen.queryByRole("button", { name: "Get AI recommendations" })).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Clear filters" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Get AI Recommendation" })).toBeInTheDocument();
+});
+
+test("matching phone cards accept ratings and display the updated average", async () => {
+  render(<App />);
+  fireEvent.click(screen.getByRole("button", { name: "Find my phone" }));
+  await screen.findByRole("heading", { name: "Nothing Phone 2a" });
+
+  fireEvent.change(screen.getByLabelText("Rate this phone (0-100)"), {
+    target: { value: "80" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Submit rating" }));
+
+  expect(await screen.findByText("Average: 80.0/100")).toBeInTheDocument();
+  expect(axios.post).toHaveBeenCalledWith(
+    expect.stringContaining("/phones/2/rating"),
+    { rating: 80 }
+  );
 });
 
 test("each phone card opens a detailed AI recommendation modal", async () => {

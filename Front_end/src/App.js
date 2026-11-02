@@ -13,7 +13,7 @@ const translations = {
     eyebrow: "SMARTPHONE FINDER",
     home: "Back to home",
     title: "Find your next phone",
-    subtitle: "Search one catalog using any combination of budget and phone attributes.",
+    subtitle: "Search the catalog by phone attributes, compare prices, and explore related phones.",
     budgetMode: "By budget",
     specsMode: "By specifications",
     bothMode: "Budget + specs",
@@ -22,16 +22,13 @@ const translations = {
     bothTitle: "Search by any phone attribute",
     budgetHint: "Enter the most you want to spend, or choose the catalog's lowest price.",
     specsHint: "Search specifications only. Price filters are disabled in this mode.",
-    bothHint: "Add a budget and any combination of phone attributes. Exact matches rank first; closest matches follow.",
-    maxPriceLabel: "Maximum budget (USD)",
-    maxPricePlaceholder: "e.g. 800",
+    bothHint: "Search by any combination of phone attributes. Exact matches rank first; closest matches follow.",
     minPriceButton: "Show lowest-priced phones: USD {min}",
     maxPriceButton: "Show highest-priced phones: USD {max}",
     model: "Model name",
     modelPlaceholder: "e.g. Galaxy, Redmi, iPhone",
     ram: "RAM",
     storage: "Internal storage",
-    ratingPreference: "Preferred rating (0-100)",
     yes: "Yes",
     no: "No",
     ramPlaceholder: "Any RAM",
@@ -47,19 +44,16 @@ const translations = {
     cameraSpec: "Camera specification",
     search: "Find matching phones",
     clear: "Clear filters",
-    budgetRequired: "Enter a maximum budget or choose the catalog's lowest price.",
-    invalidRange: "Enter a valid budget.",
-    invalidPrice: "Enter a valid price greater than zero.",
     searchModeLabel: "Search mode",
     languageLabel: "Language",
     results: "Matching phones",
     showing: "Showing {shown} of {total} phones",
-    emptyTitle: "No phones match these filters",
-    emptyText: "Try a higher budget or remove one of the selected specifications.",
+    emptyTitle: "No phones match your search",
+    emptyText: "Try adjusting your budget or removing one or more filters.",
     loadMore: "Load more ({count} remaining)",
-    loading: "Loading phones...",
-    loadingSearch: "Finding matches...",
-    error: "Could not reach the phone catalog. Check that the backend is running.",
+    loading: "Loading phones…",
+    loadingSearch: "Finding matching phones…",
+    error: "We couldn't load the phone catalog. Check your connection and try again.",
     price: "Price",
     rating: "Rating",
     battery: "Battery",
@@ -71,19 +65,27 @@ const translations = {
     gifs: "GIFs",
     moreDetails: "More phone details",
     notListed: "Not listed",
-    memory: "Memory / card support",
     fingerprint: "Fingerprint sensor",
     faceUnlock: "Face unlock",
     downloadPdf: "Download results as PDF",
-    downloadingPdf: "Preparing PDF...",
-    pdfError: "Could not create the PDF. Please try again.",
+    downloadingPdf: "Preparing your PDF…",
+    pdfError: "We couldn't prepare the PDF. Please try again.",
     downloadPhonePdf: "Download phone PDF",
     popularTitle: "Most searched phones",
-    popularNote: "Ranked using anonymous, aggregated search counts.",
-    popularEmpty: "Popular recommendations will appear as people search.",
+    popularNote: "AI-recommended phones appear first; search counts are shown below.",
+    popularEmpty: "Phones will appear here as people search the catalog.",
     popularSearchCount: "searches",
-    popularityError: "Search results loaded, but popularity data could not be updated.",
-    recommendationSearching: "Finding recommendations...",
+    popularityError: "Your search results loaded, but phone popularity couldn't be updated.",
+    recommendationScoreLabel: "Recommendation: {score}%",
+    rateThisPhone: "Rate this phone (0-100)",
+    ratingPlaceholder: "e.g. 85",
+    submitRating: "Submit rating",
+    submittingRating: "Saving rating...",
+    averageRating: "Average",
+    notRated: "No ratings yet",
+    ratingSubmitted: "Thank you! Your rating has been added to the phone's average.",
+    ratingError: "We couldn't save your rating. Please try again.",
+    recommendationSearching: "Finding recommendations…",
     recommendationBadge: "AI recommendation",
     notRecommendedBadge: "Not recommended",
     preferenceMatch: "Preference match: {score}%",
@@ -97,13 +99,13 @@ const translations = {
     recommendationClose: "Close",
     recommendationLabel: "Recommended",
     notRecommendedLabel: "Not Recommended",
-    recommendationDetailsError: "Could not load this phone's recommendation. Please try again.",
+    recommendationDetailsError: "We couldn't load a recommendation for this phone. Please try again.",
   },
   am: {
     eyebrow: "የስልክ መፈለጊያ",
     home: "ወደ መነሻ ተመለስ",
     title: "ቀጣዩን ስልክዎን ያግኙ",
-    subtitle: "በበጀት ወይም በስልክ መረጃ የሚስማማ ስልክ ያግኙ።",
+    subtitle: "በስልክ መረጃ ይፈልጉ፣ ዋጋዎችን ያነጻጽሩና ተዛማጅ ስልኮችን ይመልከቱ።",
     budgetMode: "በበጀት",
     specsMode: "በመረጃዎች",
     bothMode: "በበጀትና መረጃ",
@@ -112,16 +114,13 @@ const translations = {
     bothTitle: "በበጀትና መረጃዎች በአንድነት ይፈልጉ",
     budgetHint: "ከፍተኛ የሚከፍሉትን ዋጋ ያስገቡ ወይም የዝርዝሩን ዝቅተኛ ዋጋ ይምረጡ።",
     specsHint: "ዋጋ ሳያስገቡ በስልክ መረጃዎች ብቻ ይፈልጉ።",
-    bothHint: "ከፍተኛ የሚከፍሉትን ዋጋ ያስገቡና የሚፈልጉትን መረጃ ይምረጡ።",
-    maxPriceLabel: "ከፍተኛ በጀት (USD)",
-    maxPricePlaceholder: "ለምሳሌ 800",
+    bothHint: "በማንኛውም የስልክ መረጃ ይፈልጉ። ትክክለኛ ተዛማጆች በመጀመሪያ ይታያሉ።",
     minPriceButton: "በዝቅተኛ ዋጋ ያሉ ስልኮችን አሳይ፦ USD {min}",
     maxPriceButton: "በከፍተኛ ዋጋ ያሉ ስልኮችን አሳይ፦ USD {max}",
     model: "የሞዴል ስም",
     modelPlaceholder: "ለምሳሌ Galaxy፣ Redmi፣ iPhone",
     ram: "RAM",
     storage: "የውስጥ ማከማቻ",
-    ratingPreference: "የሚፈልጉት ደረጃ (0-100)",
     yes: "አዎ",
     no: "አይ",
     ramPlaceholder: "ማንኛውም RAM",
@@ -137,19 +136,16 @@ const translations = {
     cameraSpec: "የካሜራ መግለጫ",
     search: "የሚመሳሰሉ ስልኮችን ፈልግ",
     clear: "ማጣሪያዎችን አጽዳ",
-    budgetRequired: "ከፍተኛ በጀት ያስገቡ ወይም የዝርዝሩን ዝቅተኛ ዋጋ ይምረጡ።",
-    invalidRange: "ትክክለኛ በጀት ያስገቡ።",
-    invalidPrice: "ከዜሮ በላይ የሆነ ትክክለኛ ዋጋ ያስገቡ።",
     searchModeLabel: "የፍለጋ አይነት",
     languageLabel: "ቋንቋ",
     results: "የተገኙ ስልኮች",
     showing: "ከ{total} ስልኮች {shown} እየታዩ ነው",
-    emptyTitle: "ከእነዚህ ማጣሪያዎች ጋር የሚስማማ ስልክ አልተገኘም",
-    emptyText: "በጀቡን ይጨምሩ ወይም ከተመረጡት መረጃዎች አንዱን ያስወግዱ።",
+    emptyTitle: "ከፍለጋዎ ጋር የሚዛመድ ስልክ አልተገኘም",
+    emptyText: "በጀቡን ያስተካክሉ ወይም አንድ ወይም ከዚያ በላይ ማጣሪያዎችን ያስወግዱ።",
     loadMore: "ተጨማሪ አሳይ ({count} ቀርተዋል)",
-    loading: "ስልኮች በመጫን ላይ...",
-    loadingSearch: "ተመሳሳዮችን በመፈለግ ላይ...",
-    error: "የስልክ ዝርዝሩን ማግኘት አልተቻለም። ባክኤንዱ መስራቱን ያረጋግጡ።",
+    loading: "ስልኮች እየተጫኑ ነው…",
+    loadingSearch: "የሚዛመዱ ስልኮችን በመፈለግ ላይ…",
+    error: "የስልክ ካታሎጉን መጫን አልተቻለም። ግንኙነቱን ያረጋግጡና እንደገና ይሞክሩ።",
     price: "ዋጋ",
     rating: "ደረጃ",
     battery: "ባትሪ",
@@ -161,19 +157,27 @@ const translations = {
     gifs: "GIFዎች",
     moreDetails: "ስለ ስልኩ ተጨማሪ መረጃ",
     notListed: "በዳታው ውስጥ የለም",
-    memory: "ማህደር / የማስታወሻ ካርድ",
     fingerprint: "የጣት አሻራ ማንበቢያ",
     faceUnlock: "በፊት መክፈቻ",
     downloadPdf: "ውጤቶቹን በPDF አውርድ",
-    downloadingPdf: "PDF በማዘጋጀት ላይ...",
-    pdfError: "PDF ማዘጋጀት አልተቻለም። እንደገና ይሞክሩ።",
+    downloadingPdf: "PDFዎ እየተዘጋጀ ነው…",
+    pdfError: "PDFውን ማዘጋጀት አልተቻለም። እባክዎ እንደገና ይሞክሩ።",
     downloadPhonePdf: "የስልኩን PDF አውርድ",
     popularTitle: "ብዙ ጊዜ የተፈለጉ ስልኮች",
-    popularNote: "ደረጃው በስም ወይም IP የማይለይ የተጠቃለለ የፍለጋ ብዛት ላይ የተመሰረተ ነው።",
-    popularEmpty: "ተጠቃሚዎች ሲፈልጉ ታዋቂ ስልኮች እዚህ ይታያሉ።",
+    popularNote: "በAI የሚመከሩት ስልኮች ቀድመው ይታያሉ፤ የፍለጋ ብዛቱም ይታያል።",
+    popularEmpty: "ተጠቃሚዎች ካታሎጉን ሲፈልጉ ስልኮች እዚህ ይታያሉ።",
     popularSearchCount: "ፍለጋ",
-    popularityError: "የፍለጋ ውጤቶቹ ተጭነዋል፣ ግን የታዋቂነት መረጃ ማዘመን አልተቻለም።",
-    recommendationSearching: "የሚመከሩ ስልኮችን በመፈለግ ላይ...",
+    popularityError: "የፍለጋ ውጤቶችዎ ተጭነዋል፣ ግን የስልኮችን ታዋቂነት ማዘመን አልተቻለም።",
+    recommendationScoreLabel: "የምክር ዕድል፦ {score}%",
+    rateThisPhone: "ይህን ስልክ ይመዝኑ (0-100)",
+    ratingPlaceholder: "ለምሳሌ 85",
+    submitRating: "ደረጃውን ላክ",
+    submittingRating: "ደረጃውን በማስቀመጥ ላይ...",
+    averageRating: "አማካይ",
+    notRated: "እስካሁን ደረጃ አልተሰጠውም",
+    ratingSubmitted: "እናመሰግናለን! ደረጃዎ በስልኩ አማካይ ውስጥ ተካትቷል።",
+    ratingError: "ደረጃዎን ማስቀመጥ አልተቻለም። እባክዎ እንደገና ይሞክሩ።",
+    recommendationSearching: "የሚመከሩ ስልኮችን በመፈለግ ላይ…",
     recommendationBadge: "በAI የተመከረ",
     notRecommendedBadge: "አይመከርም",
     preferenceMatch: "ከፍላጎት ጋር ተዛማጅነት፦ {score}%",
@@ -187,12 +191,11 @@ const translations = {
     recommendationClose: "ዝጋ",
     recommendationLabel: "ይመከራል",
     notRecommendedLabel: "አይመከርም",
-    recommendationDetailsError: "የዚህን ስልክ ምክር ማግኘት አልተቻለም። እንደገና ይሞክሩ።",
+    recommendationDetailsError: "ለዚህ ስልክ ምክር ማግኘት አልተቻለም። እባክዎ እንደገና ይሞክሩ።",
   },
 };
 
 const emptyFilters = {
-  max_price: "",
   model: "",
   ram_gb: "",
   storage_gb: "",
@@ -200,11 +203,9 @@ const emptyFilters = {
   refresh_rate_hz: "",
   display_spec: "",
   camera_spec: "",
-  rating: "",
   processor: "",
   operating_system: "",
   specification: "",
-  memory: "",
   has_fingerprint: "",
   has_face_unlock: "",
 };
@@ -235,8 +236,6 @@ function App() {
     processors: [],
     operating_systems: [],
     specifications: [],
-    memories: [],
-    ratings: [],
     has_fingerprint: [],
     has_face_unlock: [],
     cameras: [],
@@ -256,8 +255,11 @@ function App() {
   const [recommendationDetails, setRecommendationDetails] = useState(null);
   const [recommendationDetailsError, setRecommendationDetailsError] = useState(false);
   const [recommendationDetailsLoading, setRecommendationDetailsLoading] = useState(false);
-  const [validationError, setValidationError] = useState("");
   const [hasSearched, setHasSearched] = useState(false);
+  const [ratingInputs, setRatingInputs] = useState({});
+  const [ratingSubmitting, setRatingSubmitting] = useState({});
+  const [ratingErrors, setRatingErrors] = useState({});
+  const [ratingNotices, setRatingNotices] = useState({});
   const text = translations[language];
 
   useEffect(() => {
@@ -287,7 +289,6 @@ function App() {
 
   const updateFilter = (event) => {
     setFilters({ ...filters, [event.target.name]: event.target.value });
-    setValidationError("");
   };
 
   const refreshPhoneOptions = async () => {
@@ -322,12 +323,6 @@ function App() {
 
   const searchPhones = async (event, values = filters, sort = "model") => {
     if (event) event.preventDefault();
-    const maximumPrice = values.max_price.trim() ? Number(values.max_price) : null;
-    if (maximumPrice !== null && (!Number.isFinite(maximumPrice) || maximumPrice <= 0)) {
-      setValidationError("price");
-      return;
-    }
-    setValidationError("");
     const params = searchFilterValues(values);
     if (sort !== "model") params.sort = sort;
     setActiveSearchParams(params);
@@ -364,7 +359,6 @@ function App() {
 
   const clearFilters = () => {
     setFilters({ ...emptyFilters });
-    setValidationError("");
     searchPhones(null, emptyFilters);
   };
 
@@ -408,6 +402,29 @@ function App() {
     setRecommendationPhone(null);
     setRecommendationDetails(null);
     setRecommendationDetailsError(false);
+  };
+
+  const submitPhoneRating = async (event, phone) => {
+    event.preventDefault();
+    const phoneId = phone.phone_id;
+    const rating = Number(ratingInputs[phoneId]);
+    setRatingSubmitting((current) => ({ ...current, [phoneId]: true }));
+    setRatingErrors((current) => ({ ...current, [phoneId]: false }));
+    setRatingNotices((current) => ({ ...current, [phoneId]: false }));
+    try {
+      const response = await axios.post(`${API_URL}/phones/${phoneId}/rating`, { rating });
+      setPhones((currentPhones) => currentPhones.map((currentPhone) => (
+        currentPhone.phone_id === phoneId
+          ? { ...currentPhone, rating: response.data.rating }
+          : currentPhone
+      )));
+      setRatingNotices((current) => ({ ...current, [phoneId]: true }));
+      setRatingInputs((current) => ({ ...current, [phoneId]: "" }));
+    } catch (requestError) {
+      setRatingErrors((current) => ({ ...current, [phoneId]: true }));
+    } finally {
+      setRatingSubmitting((current) => ({ ...current, [phoneId]: false }));
+    }
   };
 
   const loadMore = async () => {
@@ -549,7 +566,6 @@ function App() {
 
             <form className="filters-form" onSubmit={searchPhones}>
               <div className="filter-grid">
-                {field("max_price", text.maxPriceLabel, <div className="input-with-prefix"><span>$</span><input id="max_price" name="max_price" type="number" min="0.01" step="0.01" list="price-options" inputMode="decimal" value={filters.max_price} onChange={updateFilter} placeholder={text.maxPricePlaceholder} /></div>)}
                 {field("model", text.model, <input id="model" name="model" type="search" list="model-options" value={filters.model} onChange={updateFilter} placeholder={text.modelPlaceholder} />, "model-field")}
                 {field("ram_gb", text.ram, <input id="ram_gb" name="ram_gb" type="number" min="1" list="ram-options" value={filters.ram_gb} onChange={updateFilter} placeholder={text.ramPlaceholder} />, "ram-field")}
                 {field("storage_gb", text.storage, <input id="storage_gb" name="storage_gb" type="number" min="1" list="storage-options" value={filters.storage_gb} onChange={updateFilter} placeholder={text.storagePlaceholder} />, "storage-field")}
@@ -562,9 +578,7 @@ function App() {
                     {field("refresh_rate_hz", text.refreshRate, <input id="refresh_rate_hz" name="refresh_rate_hz" type="number" min="1" list="refresh-options" value={filters.refresh_rate_hz} onChange={updateFilter} />)}
                     {field("display_spec", text.displaySpec, <input id="display_spec" name="display_spec" type="search" list="display-spec-options" value={filters.display_spec} onChange={updateFilter} />)}
                     {field("camera_spec", text.cameraSpec, <input id="camera_spec" name="camera_spec" type="search" list="camera-spec-options" value={filters.camera_spec} onChange={updateFilter} />)}
-                    {field("rating", text.ratingPreference, <input id="rating" name="rating" type="number" min="0" max="100" step="1" list="rating-options" value={filters.rating} onChange={updateFilter} />)}
                     {field("specification", text.details, <input id="specification" name="specification" type="search" list="specification-options" value={filters.specification} onChange={updateFilter} />)}
-                    {field("memory", text.memory, <input id="memory" name="memory" type="search" list="memory-options" value={filters.memory} onChange={updateFilter} />)}
                     {field("has_fingerprint", text.fingerprint, (
                       <select id="has_fingerprint" name="has_fingerprint" value={filters.has_fingerprint} onChange={updateFilter}>
                         <option value="">{text.anyOption}</option>
@@ -588,15 +602,6 @@ function App() {
                   {text.maxPriceButton.replace("{max}", Number(options.max_price).toLocaleString("en-US", { maximumFractionDigits: 2 }))}
                 </button>
               </div>
-              {validationError && (
-                <p className="validation-message" role="alert">
-                  {validationError === "budget"
-                    ? text.budgetRequired
-                    : validationError === "price"
-                      ? text.invalidPrice
-                      : text.invalidRange}
-                </p>
-              )}
               <datalist id="model-options">{options.models.map((value) => <option key={value} value={value} />)}</datalist>
               <datalist id="ram-options">{options.ram_gb.map((value) => <option key={value} value={value} />)}</datalist>
               <datalist id="storage-options">{options.storage_gb.map((value) => <option key={value} value={value} />)}</datalist>
@@ -606,10 +611,7 @@ function App() {
               <datalist id="refresh-options">{options.refresh_rate_hz.map((value) => <option key={value} value={value} />)}</datalist>
               <datalist id="display-spec-options">{options.display_specs.map((value) => <option key={value} value={value} />)}</datalist>
               <datalist id="camera-spec-options">{options.camera_specs.map((value) => <option key={value} value={value} />)}</datalist>
-              <datalist id="rating-options">{options.ratings.map((value) => <option key={value} value={value} />)}</datalist>
               <datalist id="specification-options">{options.specifications.map((value) => <option key={value} value={value} />)}</datalist>
-              <datalist id="memory-options">{options.memories.map((value) => <option key={value} value={value} />)}</datalist>
-              <datalist id="price-options">{options.prices.map((value) => <option key={value} value={value} />)}</datalist>
               <div className="filter-actions">
                 <button className="search-button" type="submit" disabled={loading}>
                   {loading && hasSearched ? text.loadingSearch : text.search}
@@ -655,6 +657,11 @@ function App() {
                       <span>
                         <strong>{phone.model}</strong>
                         <small>
+                          {text.recommendationScoreLabel.replace(
+                            "{score}",
+                            phone.recommendation_score.toLocaleString()
+                          )}
+                          {" · "}
                           {phone.search_count.toLocaleString()} {text.popularSearchCount}
                         </small>
                       </span>
@@ -710,11 +717,46 @@ function App() {
                           </strong>
                         </div>
                       </div>
-                      {phone.rating != null && (
-                        <div className="rating-line">
-                          <span className="rating-star">★</span> {text.rating} {phone.rating}/100
+                      <div className="rating-line">
+                        <span className="rating-star">★</span> {text.rating}{" "}
+                        {phone.rating == null ? text.notRated : `${Number(phone.rating).toFixed(1)}/100`}
+                      </div>
+                      <form className="phone-rating-form" onSubmit={(event) => submitPhoneRating(event, phone)}>
+                        <label htmlFor={`phone-rating-${phone.phone_id}`}>{text.rateThisPhone}</label>
+                        <div className="phone-rating-controls">
+                          <input
+                            id={`phone-rating-${phone.phone_id}`}
+                            type="number"
+                            min="0"
+                            max="100"
+                            step="1"
+                            required
+                            value={ratingInputs[phone.phone_id] ?? ""}
+                            onChange={(event) => setRatingInputs((current) => ({
+                              ...current,
+                              [phone.phone_id]: event.target.value,
+                            }))}
+                            placeholder={text.ratingPlaceholder}
+                          />
+                          <span className="phone-rating-average">
+                            {text.averageRating}:{" "}
+                            {phone.rating == null ? text.notRated : `${Number(phone.rating).toFixed(1)}/100`}
+                          </span>
+                          <button
+                            className="phone-rating-submit"
+                            type="submit"
+                            disabled={ratingSubmitting[phone.phone_id]}
+                          >
+                            {ratingSubmitting[phone.phone_id] ? text.submittingRating : text.submitRating}
+                          </button>
                         </div>
-                      )}
+                        {ratingErrors[phone.phone_id] && (
+                          <p className="error-message" role="alert">{text.ratingError}</p>
+                        )}
+                        {ratingNotices[phone.phone_id] && (
+                          <p className="admin-notice" role="status">{text.ratingSubmitted}</p>
+                        )}
+                      </form>
                       <div className="phone-specs">
                         <div><span>{text.ram}</span><strong>{phone.ram_gb ? `${phone.ram_gb} GB` : phone.ram || "—"}</strong></div>
                         <div><span>{text.storage}</span><strong>{getStorageLabel(phone, text.notListed)}</strong></div>
@@ -758,7 +800,6 @@ function App() {
                           <div><dt>{text.refreshRate}</dt><dd>{phone.refresh_rate_hz ? `${phone.refresh_rate_hz} Hz` : text.notListed}</dd></div>
                           <div><dt>{text.cameraSpec}</dt><dd>{phone.camera_spec || text.notListed}</dd></div>
                           <div><dt>{text.details}</dt><dd>{phone.specification || text.notListed}</dd></div>
-                          <div><dt>{text.memory}</dt><dd>{phone.memory || text.notListed}</dd></div>
                           <div><dt>{text.fingerprint}</dt><dd>{phone.has_fingerprint || text.notListed}</dd></div>
                           <div><dt>{text.faceUnlock}</dt><dd>{phone.has_face_unlock || text.notListed}</dd></div>
                         </dl>

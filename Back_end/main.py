@@ -75,6 +75,7 @@ POPULARITY_DATABASE_PATH = Path(__file__).with_name("phone_popularity.sqlite3")
 SESSION_TTL_SECONDS = 8 * 60 * 60
 PASSWORD_ITERATIONS = 310_000
 TEXT_SEARCH_THRESHOLD = 0.72
+PREDICTION_MAX_PRICE_USD = 10_000.0
 ID_COLUMN = "Phone_ID"
 SOURCE_DATASET_COLUMNS = (
     ID_COLUMN,
@@ -114,10 +115,16 @@ def validate_source_dataset(dataset_name, dataset):
         raise ValueError(f"The {dataset_name} dataset has no rows.")
     if dataset[ID_COLUMN].isna().any() or dataset[ID_COLUMN].duplicated().any():
         raise ValueError(f"The {dataset_name} dataset has invalid phone IDs.")
+    numeric_ratings = pd.to_numeric(dataset["Rating"], errors="coerce")
+    invalid_ratings = numeric_ratings.isna() & dataset["Rating"].notna()
     if (
         dataset["Model"].isna().any()
         or dataset["Model"].astype(str).str.strip().eq("").any()
-        or pd.to_numeric(dataset["Rating"], errors="coerce").isna().any()
+        or invalid_ratings.any()
+        or (
+            dataset_name != "catalog"
+            and numeric_ratings.isna().any()
+        )
     ):
         raise ValueError(f"The {dataset_name} dataset has invalid phone metadata.")
     if not set(pd.to_numeric(dataset[SOURCE_LABEL_COLUMN], errors="coerce")).issubset(
@@ -151,7 +158,6 @@ def build_api_dataset(source):
     frame["Price"] = frame["Price_USD"].map(lambda value: f"${value:.2f}")
     frame["Specification"] = frame["Network_Connectivity"]
     frame["RAM"] = frame["RAM_GB"].map(lambda value: f"{value:g} GB RAM")
-    frame["Memory"] = "Not listed"
     frame["Internal_Storage"] = frame["Storage_GB"].map(
         lambda value: f"{value:g} GB" if value > 0 else "Not listed"
     )
@@ -211,10 +217,7 @@ PREDICTION_INPUT_RANGES["price_usd"] = {
         price_range["minimum"]
         for price_range in PREDICTION_TIER_PRICE_RANGES.values()
     ),
-    "maximum": max(
-        price_range["maximum"]
-        for price_range in PREDICTION_TIER_PRICE_RANGES.values()
-    ),
+    "maximum": PREDICTION_MAX_PRICE_USD,
 }
 
 
@@ -276,6 +279,15 @@ def initialize_popularity_database():
             )
             """
         )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS phone_ratings (
+                phone_id INTEGER PRIMARY KEY,
+                rating_sum REAL NOT NULL CHECK (rating_sum >= 0),
+                rating_count INTEGER NOT NULL CHECK (rating_count > 0)
+            )
+            """
+        )
 
 
 initialize_popularity_database()
@@ -307,6 +319,106 @@ def recommendation_decision(features):
     return prediction, confidence, probabilities
 
 
+def adjust_recommendation_probabilities_for_price(
+    probabilities, price_benchmark, price
+):
+    adjusted = np.asarray(probabilities, dtype=float).copy()
+    if price <= price_benchmark:
+        return adjusted
+
+    recommended_index = list(model.classes_).index("Recommended")
+    not_recommended_index = list(model.classes_).index("Not Recommended")
+    recommended_probability = adjusted[recommended_index] * price_benchmark / float(price)
+    adjusted[recommended_index] = recommended_probability
+    adjusted[not_recommended_index] = 1 - recommended_probability
+    return adjusted
+
+
+def catalog_price_benchmark(input_values):
+    def parse_flag(value):
+        if str(value).strip().casefold() == "yes":
+            return 1.0
+        if str(value).strip().casefold() == "no":
+            return 0.0
+        return np.nan
+
+    numeric_features = {
+        "ram_gb": ("RAM_GB", parse_ram_gb),
+        "storage_gb": ("Storage_GB", float),
+        "battery_mah": ("Battery_mAh", float),
+        "refresh_rate_hz": ("Refresh_Rate_Hz", float),
+        "has_fingerprint": ("Has_Fingerprint", parse_flag),
+        "has_face_unlock": ("Has_Face_Unlock", parse_flag),
+    }
+    text_features = {
+        "brand": "Brand",
+        "series_tier": "Series_Tier",
+        "processor": "Processor",
+        "operating_system": "OperatingSystem",
+        "display_spec": "Display_Spec",
+        "camera_spec": "Camera_Spec",
+        "network_connectivity": "Network_Connectivity",
+    }
+    numeric_targets = {}
+    numeric_scales = {}
+    for field, (column, parse_value) in numeric_features.items():
+        target_value = input_values[field]
+        is_flag = field in {"has_fingerprint", "has_face_unlock"}
+        target = parse_value(target_value) if is_flag else float(target_value)
+        numeric_targets[field] = target
+        if is_flag:
+            numeric_scales[field] = 1.0
+        else:
+            catalog_values = pd.to_numeric(
+                df[column], errors="coerce"
+            ).dropna()
+            numeric_scales[field] = max(
+                float(catalog_values.max() - catalog_values.min()) * 0.25,
+                abs(target) * 0.1,
+                1.0,
+            )
+    scores = []
+    for _, phone in df.iterrows():
+        feature_scores = []
+        for field, (column, parse_value) in numeric_features.items():
+            target = numeric_targets[field]
+            value = parse_value(phone[column])
+            if pd.isna(value):
+                feature_scores.append(0.0)
+                continue
+            feature_scores.append(
+                max(
+                    0.0,
+                    1.0
+                    - abs(float(value) - target) / numeric_scales[field],
+                )
+            )
+
+        for field, column in text_features.items():
+            target = str(input_values[field]).strip().casefold()
+            value = "" if pd.isna(phone[column]) else str(phone[column]).strip().casefold()
+            if target == value:
+                score = 1.0
+            elif target in value or value in target:
+                score = 0.85
+            else:
+                score = SequenceMatcher(None, target, value).ratio()
+            feature_scores.append(score)
+
+        scores.append((sum(feature_scores) / len(feature_scores), float(phone["_price_usd"])))
+
+    scores.sort(key=lambda item: item[0], reverse=True)
+    if scores and scores[0][0] >= 0.55:
+        comparable_prices = [price for score, price in scores[:5] if score >= 0.55]
+        if comparable_prices:
+            return float(np.median(comparable_prices)), "similar_phones"
+
+    return (
+        float(PREDICTION_TIER_PRICE_RANGES[input_values["series_tier"]]["maximum"]),
+        "tier_fallback",
+    )
+
+
 def format_explanation_value(value):
     if isinstance(value, (int, float, np.integer, np.floating)):
         return f"{float(value):.2f}".rstrip("0").rstrip(".")
@@ -317,6 +429,14 @@ def training_label_association(feature, value):
     observed_values = training_df[feature]
     if feature == "Price_USD":
         numeric_values = pd.to_numeric(observed_values, errors="raise")
+        if float(value) < float(numeric_values.min()) or float(value) > float(
+            numeric_values.max()
+        ):
+            return {
+                "recommendation_rate": None,
+                "phone_count": 0,
+                "scope": "outside_training_range",
+            }
         bin_edges = np.unique(
             np.quantile(numeric_values, np.linspace(0, 1, 6))
         )
@@ -575,7 +695,6 @@ class AdminPhoneInput(BaseModel):
     brand: str = Field(min_length=1, max_length=80)
     series_tier: Literal["Budget", "Mid-Range", "Flagship"]
     price_usd: float = Field(gt=0)
-    rating: float = Field(ge=0, le=100)
     processor: str = Field(min_length=1, max_length=120)
     operating_system: str = Field(default="", max_length=80)
     specification: str = Field(default="", max_length=1000)
@@ -585,7 +704,6 @@ class AdminPhoneInput(BaseModel):
     display_spec: str = Field(min_length=1, max_length=1000)
     refresh_rate_hz: int = Field(gt=0, le=1000)
     camera_spec: str = Field(min_length=1, max_length=1000)
-    memory: str = Field(default="", max_length=300)
     has_fingerprint: Literal["Yes", "No", "Not listed"] = "Not listed"
     has_face_unlock: Literal["Yes", "No", "Not listed"] = "Not listed"
     image_search_url: str = Field(default="", max_length=2000)
@@ -598,8 +716,8 @@ class NewPhonePredictionInput(BaseModel):
     brand: str = Field(min_length=1, max_length=80)
     series_tier: Literal["Budget", "Mid-Range", "Flagship"]
     price_usd: float = Field(
-        ge=PREDICTION_INPUT_RANGES["price_usd"]["minimum"],
-        le=PREDICTION_INPUT_RANGES["price_usd"]["maximum"],
+        gt=0,
+        le=PREDICTION_MAX_PRICE_USD,
     )
     processor: str = Field(min_length=1, max_length=300)
     ram_gb: float = Field(
@@ -630,11 +748,12 @@ def prediction_input_consistency_error(input_values):
     tier = input_values["series_tier"]
     price = float(input_values["price_usd"])
     tier_price_range = PREDICTION_TIER_PRICE_RANGES[tier]
-    if not tier_price_range["minimum"] <= price <= tier_price_range["maximum"]:
+    if price < tier_price_range["minimum"]:
         return (
-            f"{tier} phone prices must be within "
-            f"${tier_price_range['minimum']:.2f}–"
-            f"${tier_price_range['maximum']:.2f}; adjust the series tier or price."
+            f"This price is below the typical minimum for {tier} phones and "
+            "may indicate a counterfeit. Verify the phone and price before "
+            f"continuing. Typical prices start at "
+            f"${tier_price_range['minimum']:.2f}."
         )
 
     brand = input_values["brand"].strip().casefold()
@@ -667,11 +786,13 @@ class PhoneSearchInterest(BaseModel):
     model: Optional[str] = None
     processor: Optional[str] = None
     operating_system: Optional[str] = None
-    rating: Optional[float] = None
     specification: Optional[str] = None
-    memory: Optional[str] = None
     has_fingerprint: Optional[Literal["Yes", "No", "Not listed"]] = None
     has_face_unlock: Optional[Literal["Yes", "No", "Not listed"]] = None
+
+
+class PhoneRatingInput(BaseModel):
+    rating: float = Field(ge=0, le=100)
 
 
 def admin_phone_record(phone):
@@ -679,13 +800,16 @@ def admin_phone_record(phone):
         value = phone[column]
         return "" if pd.isna(value) else str(value)
 
+    rating = pd.to_numeric(
+        pd.Series([phone["Rating"]]), errors="coerce"
+    ).iloc[0]
     return {
         "phone_id": int(phone["Phone_ID"]),
         "model": text_value("Model"),
         "brand": text_value("Brand"),
         "series_tier": text_value("Series_Tier"),
         "price_usd": float(phone["_price_usd"]),
-        "rating": float(phone["Rating"]) if pd.notna(phone["Rating"]) else 0,
+        "rating": float(rating) if pd.notna(rating) else None,
         "processor": text_value("Processor"),
         "operating_system": text_value("OperatingSystem"),
         "specification": text_value("Specification"),
@@ -695,7 +819,6 @@ def admin_phone_record(phone):
         "display_spec": text_value("Display_Spec"),
         "refresh_rate_hz": int(phone["Refresh_Rate_Hz"]),
         "camera_spec": text_value("Camera_Spec"),
-        "memory": text_value("Memory"),
         "has_fingerprint": text_value("Has_Fingerprint"),
         "has_face_unlock": text_value("Has_Face_Unlock"),
         "image_search_url": text_value("Image_Search_URL"),
@@ -717,7 +840,6 @@ def apply_admin_phone(phone, values, phone_id):
             "Series_Tier": values["series_tier"],
             "Price_USD": values["price_usd"],
             "Price": f'${values["price_usd"]:.2f}',
-            "Rating": values["rating"],
             "Specification": values["specification"].strip() or (
                 f'{values["ram_gb"]} GB RAM, {values["storage_gb"]} GB storage, '
                 f'{values["battery_mah"]} mAh battery, '
@@ -733,7 +855,6 @@ def apply_admin_phone(phone, values, phone_id):
             "Display_Spec": values["display_spec"].strip(),
             "Refresh_Rate_Hz": values["refresh_rate_hz"],
             "Camera_Spec": values["camera_spec"].strip(),
-            "Memory": values["memory"].strip(),
             "Has_Fingerprint": values["has_fingerprint"].strip(),
             "Has_Face_Unlock": values["has_face_unlock"].strip(),
             "Network_Connectivity": values["specification"].strip()
@@ -765,11 +886,9 @@ class PhoneRecommendationInput(BaseModel):
     refresh_rate_hz: Optional[int] = Field(default=None, gt=0, le=1000)
     display_spec: Optional[str] = Field(default=None, max_length=1000)
     camera_spec: Optional[str] = Field(default=None, max_length=1000)
-    rating: Optional[float] = Field(default=None, ge=0, le=100)
     processor: Optional[str] = Field(default=None, max_length=120)
     operating_system: Optional[str] = Field(default=None, max_length=80)
     specification: Optional[str] = Field(default=None, max_length=1000)
-    memory: Optional[str] = Field(default=None, max_length=300)
     has_fingerprint: Optional[Literal["Yes", "No", "Not listed"]] = None
     has_face_unlock: Optional[Literal["Yes", "No", "Not listed"]] = None
     offset: int = Field(default=0, ge=0)
@@ -814,8 +933,6 @@ def get_phone_filter_options():
         "display_specs": text_options("Display_Spec"),
         "camera_specs": text_options("Camera_Spec"),
         "network_connectivities": text_options("Network_Connectivity"),
-        "memories": text_options("Memory"),
-        "ratings": numeric_options("Rating", integer=False, positive_only=False),
         "has_fingerprint": sorted(
             available_phones["Has_Fingerprint"].dropna().astype(str).unique()
         ),
@@ -843,12 +960,10 @@ def search_phones(
     refresh_rate_hz: Optional[int] = None,
     display_spec: Optional[str] = None,
     camera_spec: Optional[str] = None,
-    rating: Optional[float] = None,
     model: Optional[str] = None,
     processor: Optional[str] = None,
     operating_system: Optional[str] = None,
     specification: Optional[str] = None,
-    memory: Optional[str] = None,
     has_fingerprint: Optional[Literal["Yes", "No", "Not listed"]] = None,
     has_face_unlock: Optional[Literal["Yes", "No", "Not listed"]] = None,
     sort: Literal["model", "price_asc", "price_desc"] = "model",
@@ -866,12 +981,10 @@ def search_phones(
             "refresh_rate_hz": refresh_rate_hz,
             "display_spec": display_spec,
             "camera_spec": camera_spec,
-            "rating": rating,
             "model": model,
             "processor": processor,
             "operating_system": operating_system,
             "specification": specification,
-            "memory": memory,
             "has_fingerprint": has_fingerprint,
             "has_face_unlock": has_face_unlock,
         }.items()
@@ -894,6 +1007,9 @@ def search_phones(
 def phone_public_record(phone):
     storage = phone["Internal_Storage"]
     storage_gb = pd.to_numeric(phone["Storage_GB"], errors="coerce")
+    rating = pd.to_numeric(
+        pd.Series([phone["Rating"]]), errors="coerce"
+    ).iloc[0]
     if pd.isna(storage) or str(storage).strip().lower() in {"", "unknown", "n/a"}:
         storage = (
             f"{int(storage_gb)} GB"
@@ -906,7 +1022,7 @@ def phone_public_record(phone):
         "series_tier": phone["Series_Tier"],
         "phone_id": int(phone["Phone_ID"]),
         "price_usd": float(phone["_price_usd"]),
-        "rating": float(phone["Rating"]) if pd.notna(phone["Rating"]) else None,
+        "rating": float(rating) if pd.notna(rating) else None,
         "processor": phone["Processor"],
         "ram": phone["RAM"],
         "ram_gb": int(parse_ram_gb(phone["RAM"]))
@@ -924,7 +1040,6 @@ def phone_public_record(phone):
         if pd.notna(phone["Refresh_Rate_Hz"])
         else None,
         "camera_spec": phone["Camera_Spec"],
-        "memory": phone["Memory"],
         "operating_system": phone["OperatingSystem"],
         "specification": phone["Specification"],
         "has_fingerprint": phone["Has_Fingerprint"],
@@ -932,6 +1047,56 @@ def phone_public_record(phone):
         "image_search_url": phone["Image_Search_URL"],
         "video_search_url": phone["Video_Search_URL"],
         "gif_search_url": phone["GIF_Search_URL"],
+    }
+
+
+@app.post("/phones/{phone_id}/rating")
+def rate_phone(phone_id: int, data: PhoneRatingInput):
+    matches = df.index[df["Phone_ID"].astype(str) == str(phone_id)]
+    if len(matches) == 0:
+        raise HTTPException(status_code=404, detail="Phone not found.")
+
+    index = matches[0]
+    with get_popularity_connection() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        aggregate = connection.execute(
+            """
+            SELECT rating_sum, rating_count
+            FROM phone_ratings
+            WHERE phone_id = ?
+            """,
+            (phone_id,),
+        ).fetchone()
+        if aggregate:
+            rating_sum, rating_count = aggregate
+        else:
+            previous_rating = pd.to_numeric(
+                pd.Series([df.at[index, "Rating"]]), errors="coerce"
+            ).iloc[0]
+            rating_sum = float(previous_rating) if pd.notna(previous_rating) else 0
+            rating_count = 1 if pd.notna(previous_rating) else 0
+
+        rating_sum += data.rating
+        rating_count += 1
+        average_rating = round(rating_sum / rating_count, 2)
+        connection.execute(
+            """
+            INSERT INTO phone_ratings (phone_id, rating_sum, rating_count)
+            VALUES (?, ?, ?)
+            ON CONFLICT(phone_id) DO UPDATE SET
+                rating_sum = excluded.rating_sum,
+                rating_count = excluded.rating_count
+            """,
+            (phone_id, rating_sum, rating_count),
+        )
+        updated_df = df.copy()
+        updated_df.at[index, "Rating"] = average_rating
+        save_admin_dataset(updated_df)
+
+    return {
+        "phone_id": phone_id,
+        "rating": average_rating,
+        "rating_count": rating_count,
     }
 
 
@@ -943,14 +1108,12 @@ def rank_phone_matches(preferences, sort="model"):
         "storage_gb": "Storage_GB",
         "battery_mah": "Battery_mAh",
         "refresh_rate_hz": "Refresh_Rate_Hz",
-        "rating": "Rating",
     }
     text_columns = {
         "model": "Model",
         "processor": "Processor",
         "operating_system": "OperatingSystem",
         "specification": "Specification",
-        "memory": "Memory",
         "display_spec": "Display_Spec",
         "camera_spec": "Camera_Spec",
     }
@@ -1206,10 +1369,17 @@ def predict_new_phone(phone_input: NewPhonePredictionInput):
     candidate_frame = pd.DataFrame([candidate])
     candidate_features = build_model_features(candidate_frame)
     (
-        prediction,
-        confidence,
+        random_forest_prediction,
+        _,
         probabilities,
     ) = recommendation_decision(candidate_features)
+    random_forest_probabilities = np.asarray(probabilities, dtype=float).copy()
+    price_benchmark, price_benchmark_source = catalog_price_benchmark(input_values)
+    probabilities = adjust_recommendation_probabilities_for_price(
+        probabilities, price_benchmark, input_values["price_usd"]
+    )
+    prediction = str(model.classes_[int(probabilities.argmax())])
+    confidence = float(probabilities.max() * 100)
     recommended_class_index = list(model.classes_).index("Recommended")
     factors = []
     for feature in MODEL_FEATURE_COLUMNS:
@@ -1217,8 +1387,13 @@ def predict_new_phone(phone_input: NewPhonePredictionInput):
         baseline_features = candidate_features.assign(
             **{feature: baseline_value}
         )
+        baseline_probabilities = adjust_recommendation_probabilities_for_price(
+            model.predict_proba(baseline_features)[0],
+            price_benchmark,
+            baseline_features.iloc[0]["Price_USD"],
+        )
         baseline_probability = float(
-            model.predict_proba(baseline_features)[0][recommended_class_index]
+            baseline_probabilities[recommended_class_index]
         )
         impact = (
             float(probabilities[recommended_class_index]) - baseline_probability
@@ -1234,6 +1409,7 @@ def predict_new_phone(phone_input: NewPhonePredictionInput):
                     feature
                 ],
                 "impact_percentage_points": round(impact, 2),
+                "price_adjustment_included": feature == "Price_USD",
                 "training_label_recommendation_rate": label_association[
                     "recommendation_rate"
                 ],
@@ -1249,7 +1425,16 @@ def predict_new_phone(phone_input: NewPhonePredictionInput):
         "recommendation": prediction,
         "recommended": prediction == "Recommended",
         "confidence": round(confidence, 2),
-        "random_forest_prediction": prediction,
+        "random_forest_class_probabilities": {
+            str(label): round(float(probability) * 100, 2)
+            for label, probability in zip(model.classes_, random_forest_probabilities)
+        },
+        "price_benchmark_usd": round(price_benchmark, 2),
+        "price_benchmark_source": price_benchmark_source,
+        "price_penalty_ratio": round(
+            min(1.0, price_benchmark / float(input_values["price_usd"])), 4
+        ),
+        "random_forest_prediction": random_forest_prediction,
         "class_probabilities": {
             str(label): round(float(probability) * 100, 2)
             for label, probability in zip(model.classes_, probabilities)
@@ -1264,7 +1449,6 @@ def calculate_preference_match(phone, preferences):
         "storage_gb": "Storage_GB",
         "battery_mah": "Battery_mAh",
         "refresh_rate_hz": "Refresh_Rate_Hz",
-        "rating": "Rating",
         "max_price": "_price_usd",
     }
     text_preferences = {
@@ -1272,7 +1456,6 @@ def calculate_preference_match(phone, preferences):
         "processor": "Processor",
         "operating_system": "OperatingSystem",
         "specification": "Specification",
-        "memory": "Memory",
         "display_spec": "Display_Spec",
         "camera_spec": "Camera_Spec",
     }
@@ -1533,9 +1716,7 @@ def export_phone_pdf(
     model: Optional[str] = None,
     processor: Optional[str] = None,
     operating_system: Optional[str] = None,
-    rating: Optional[float] = None,
     specification: Optional[str] = None,
-    memory: Optional[str] = None,
     has_fingerprint: Optional[Literal["Yes", "No", "Not listed"]] = None,
     has_face_unlock: Optional[Literal["Yes", "No", "Not listed"]] = None,
     sort: Literal["model", "price_asc", "price_desc"] = "model",
@@ -1555,9 +1736,7 @@ def export_phone_pdf(
                 "model": model,
                 "processor": processor,
                 "operating_system": operating_system,
-                "rating": rating,
                 "specification": specification,
-                "memory": memory,
                 "has_fingerprint": has_fingerprint,
                 "has_face_unlock": has_face_unlock,
             }.items()
@@ -1626,17 +1805,29 @@ def get_popular_phones(limit: int = Query(default=6, ge=1, le=20)):
     phones = phones.assign(
         _search_count=phones["Phone_ID"].astype(int).map(popular_by_id)
     ).sort_values(["_search_count", "Model"], ascending=[False, True], kind="stable")
-    return {
-        "items": [
+    items = []
+    for _, phone in phones.iterrows():
+        probabilities = model.predict_proba(build_model_features(phone))[0]
+        recommendation_score = float(
+            probabilities[list(model.classes_).index("Recommended")] * 100
+        )
+        items.append(
             {
                 "phone_id": int(phone["Phone_ID"]),
                 "model": phone["Model"],
                 "price_usd": float(phone["_price_usd"]),
                 "search_count": int(phone["_search_count"]),
+                "recommendation_score": round(recommendation_score, 1),
             }
-            for _, phone in phones.iterrows()
-        ]
-    }
+        )
+    items.sort(
+        key=lambda item: (
+            -item["recommendation_score"],
+            -item["search_count"],
+            item["model"].casefold(),
+        )
+    )
+    return {"items": items}
 
 
 def admin_account_configured():
@@ -1747,6 +1938,7 @@ def create_admin_phone(
 
     phone_id = int(pd.to_numeric(df["Phone_ID"], errors="coerce").max()) + 1
     row = {column: "" for column in df.columns if not column.startswith("_")}
+    row["Rating"] = np.nan
     row = apply_admin_phone(row, data.model_dump(), phone_id)
 
     row[LABEL_COLUMN] = recommendation_decision(
@@ -1805,6 +1997,10 @@ def update_admin_phone(
     ).sort_index()
 
     save_admin_dataset(updated_df)
+    with get_popularity_connection() as connection:
+        connection.execute(
+            "DELETE FROM phone_ratings WHERE phone_id = ?", (phone_id,)
+        )
     return admin_phone_record(df.loc[index])
 
 
@@ -1816,6 +2012,13 @@ def delete_admin_phone(phone_id: int, _: None = Depends(require_admin)):
         raise HTTPException(status_code=404, detail="Phone not found.")
 
     save_admin_dataset(updated_df.reset_index(drop=True))
+    with get_popularity_connection() as connection:
+        connection.execute(
+            "DELETE FROM phone_ratings WHERE phone_id = ?", (phone_id,)
+        )
+        connection.execute(
+            "DELETE FROM phone_search_interest WHERE phone_id = ?", (phone_id,)
+        )
     return {"deleted": phone_id}
 @app.get("/")
 def home():

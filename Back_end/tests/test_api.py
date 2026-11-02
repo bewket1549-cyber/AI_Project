@@ -50,7 +50,6 @@ class ApiRouteTests(unittest.TestCase):
             "brand": "Test Brand",
             "series_tier": "Mid-Range",
             "price_usd": 299,
-            "rating": 80,
             "processor": "Test Processor",
             "operating_system": "Android",
             "specification": "5G",
@@ -60,7 +59,6 @@ class ApiRouteTests(unittest.TestCase):
             "display_spec": "6.5 inch OLED",
             "refresh_rate_hz": 120,
             "camera_spec": "50 MP",
-            "memory": "256 GB",
             "has_fingerprint": "Yes",
             "has_face_unlock": "Yes",
         }
@@ -94,6 +92,10 @@ class ApiRouteTests(unittest.TestCase):
         response = self.client.get("/phones/options")
         self.assertEqual(response.status_code, 200)
         self.assertIn("models", response.json())
+        self.assertNotIn("ratings", response.json())
+        self.assertNotIn("memories", response.json())
+        self.assertNotIn("rating", api.AdminPhoneInput.model_fields)
+        self.assertNotIn("memory", api.AdminPhoneInput.model_fields)
         self.assertGreater(response.json()["max_price"], 0)
         self.assertEqual(
             response.json()["prediction_input_ranges"],
@@ -220,7 +222,57 @@ class ApiRouteTests(unittest.TestCase):
         response = self.client.post("/phones/predict-new", json=payload)
         self.assertEqual(response.status_code, 422)
 
-    def test_new_phone_prediction_rejects_price_outside_selected_tier(self):
+    def test_phone_endpoints_reject_negative_numeric_values(self):
+        prediction_payload = {
+            "model": "Negative Input Test Phone",
+            "brand": "Test Brand",
+            "series_tier": "Mid-Range",
+            "price_usd": 299,
+            "processor": "Test Processor",
+            "ram_gb": 8,
+            "storage_gb": 256,
+            "battery_mah": 5000,
+            "display_spec": "6.5 inch OLED",
+            "refresh_rate_hz": 120,
+            "camera_spec": "50 MP",
+            "operating_system": "Android",
+            "network_connectivity": "5G",
+            "has_fingerprint": "Yes",
+            "has_face_unlock": "Yes",
+        }
+        signup_response = self.client.post(
+            "/admin/signup",
+            json={
+                "full_name": "Test Admin",
+                "email": "admin@example.com",
+                "password": "test-password",
+            },
+        )
+        self.assertEqual(signup_response.status_code, 201)
+        admin_headers = self.admin_headers()
+
+        for field in (
+            "price_usd",
+            "ram_gb",
+            "storage_gb",
+            "battery_mah",
+            "refresh_rate_hz",
+        ):
+            with self.subTest(endpoint="prediction", field=field):
+                payload = {**prediction_payload, field: -1}
+                response = self.client.post("/phones/predict-new", json=payload)
+                self.assertEqual(response.status_code, 422)
+
+            with self.subTest(endpoint="admin", field=field):
+                payload = {**self.admin_phone_payload(), field: -1}
+                response = self.client.post(
+                    "/admin/phones",
+                    json=payload,
+                    headers=admin_headers,
+                )
+                self.assertEqual(response.status_code, 422)
+
+    def test_new_phone_prediction_rejects_prices_below_tier_minimum(self):
         payload = {
             "model": "Tier Price Test Phone",
             "brand": "Test Brand",
@@ -241,10 +293,135 @@ class ApiRouteTests(unittest.TestCase):
         response = self.client.post("/phones/predict-new", json=payload)
         self.assertEqual(response.status_code, 200)
 
-        payload["price_usd"] = 1000
+        payload["series_tier"] = "Mid-Range"
+        payload["price_usd"] = 100
         response = self.client.post("/phones/predict-new", json=payload)
         self.assertEqual(response.status_code, 422)
-        self.assertIn("Budget phone prices", response.json()["detail"])
+        self.assertIn("may indicate a counterfeit", response.json()["detail"])
+
+        payload["series_tier"] = "Flagship"
+        payload["price_usd"] = 50
+        response = self.client.post("/phones/predict-new", json=payload)
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("may indicate a counterfeit", response.json()["detail"])
+
+    def test_expensive_new_phone_reduces_recommendation_probability(self):
+        payload = {
+            "model": "Expensive Budget Test Phone",
+            "brand": "Test Brand",
+            "series_tier": "Budget",
+            "price_usd": 350,
+            "processor": "Test Processor",
+            "ram_gb": 4,
+            "storage_gb": 64,
+            "battery_mah": 4000,
+            "display_spec": "6.1 inch LCD",
+            "refresh_rate_hz": 60,
+            "camera_spec": "13 MP",
+            "operating_system": "Android",
+            "network_connectivity": "4G",
+            "has_fingerprint": "No",
+            "has_face_unlock": "No",
+        }
+        probabilities = [
+            0.8 if label == "Recommended" else 0.2
+            for label in api.model.classes_
+        ]
+        with patch.object(
+            api,
+            "recommendation_decision",
+            return_value=("Recommended", 80, probabilities),
+        ):
+            response = self.client.post("/phones/predict-new", json=payload)
+
+        self.assertEqual(response.status_code, 200)
+        prediction = response.json()
+        benchmark = prediction["price_benchmark_usd"]
+        expected_recommended_probability = round(80 * benchmark / 350, 2)
+        self.assertEqual(
+            prediction["class_probabilities"]["Recommended"],
+            expected_recommended_probability,
+        )
+        self.assertEqual(
+            prediction["class_probabilities"]["Not Recommended"],
+            100 - expected_recommended_probability,
+        )
+        self.assertEqual(prediction["price_penalty_ratio"], round(benchmark / 350, 4))
+        self.assertEqual(
+            prediction["random_forest_class_probabilities"]["Recommended"], 80
+        )
+        self.assertEqual(
+            prediction["random_forest_class_probabilities"]["Not Recommended"], 20
+        )
+
+        payload["series_tier"] = "Flagship"
+        payload["price_usd"] = 2000
+        with patch.object(
+            api,
+            "recommendation_decision",
+            return_value=("Recommended", 80, probabilities),
+        ):
+            response = self.client.post("/phones/predict-new", json=payload)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json()["class_probabilities"]["Recommended"],
+            round(
+                80
+                * min(1, response.json()["price_benchmark_usd"] / 2000),
+                2,
+            ),
+        )
+
+    def test_price_benchmark_uses_similar_specs_and_tier_fallback(self):
+        phone = self.phone
+        matching_values = {
+            "brand": str(phone["Brand"]),
+            "series_tier": str(phone["Series_Tier"]),
+            "ram_gb": api.parse_ram_gb(phone["RAM"]),
+            "storage_gb": float(phone["Storage_GB"]),
+            "battery_mah": float(phone["Battery_mAh"]),
+            "refresh_rate_hz": float(phone["Refresh_Rate_Hz"]),
+            "processor": str(phone["Processor"]),
+            "operating_system": str(phone["OperatingSystem"]),
+            "display_spec": str(phone["Display_Spec"]),
+            "camera_spec": str(phone["Camera_Spec"]),
+            "network_connectivity": str(phone["Network_Connectivity"]),
+            "has_fingerprint": str(phone["Has_Fingerprint"]),
+            "has_face_unlock": str(phone["Has_Face_Unlock"]),
+        }
+        benchmark, source = api.catalog_price_benchmark(matching_values)
+        self.assertEqual(source, "similar_phones")
+        self.assertGreater(benchmark, 0)
+
+        unmatched_values = {
+            **matching_values,
+            "brand": "Unknown brand",
+            "series_tier": "Budget",
+            "ram_gb": 24,
+            "storage_gb": 1024,
+            "battery_mah": 10000,
+            "refresh_rate_hz": 1000,
+            "processor": "Unmatched processor",
+            "operating_system": "Unknown OS",
+            "display_spec": "Unmatched display",
+            "camera_spec": "Unmatched camera",
+            "network_connectivity": "Unknown network",
+            "has_fingerprint": "No",
+            "has_face_unlock": "No",
+        }
+        benchmark, source = api.catalog_price_benchmark(unmatched_values)
+        self.assertEqual(source, "tier_fallback")
+        self.assertEqual(benchmark, api.PREDICTION_TIER_PRICE_RANGES["Budget"]["maximum"])
+
+    def test_out_of_training_range_price_has_no_training_label_association(self):
+        highest_training_price = float(api.training_df["Price_USD"].max())
+        association = api.training_label_association(
+            "Price_USD", highest_training_price + 1
+        )
+
+        self.assertIsNone(association["recommendation_rate"])
+        self.assertEqual(association["phone_count"], 0)
+        self.assertEqual(association["scope"], "outside_training_range")
 
     def test_new_phone_prediction_uses_configured_tier_price_bounds(self):
         payload = {
@@ -282,7 +459,7 @@ class ApiRouteTests(unittest.TestCase):
         payload["series_tier"] = "Budget"
         payload["price_usd"] = 175.01
         response = self.client.post("/phones/predict-new", json=payload)
-        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.status_code, 200)
 
     def test_new_phone_prediction_rejects_incompatible_chipset_brand(self):
         payload = {
@@ -346,14 +523,25 @@ class ApiRouteTests(unittest.TestCase):
         result = response.json()
         self.assertEqual(result["recommendation"], "Recommended")
         self.assertEqual(result["random_forest_prediction"], "Recommended")
-        self.assertEqual(result["confidence"], 80)
+        expected_recommended_probability = 80 * result["price_penalty_ratio"]
+        expected_not_recommended_probability = 100 - expected_recommended_probability
+        self.assertEqual(
+            result["confidence"],
+            round(
+                max(
+                    expected_recommended_probability,
+                    expected_not_recommended_probability,
+                ),
+                2,
+            ),
+        )
         self.assertNotIn("safeguards_applied", result)
         price_effect = next(
             factor
             for factor in result["explanation_factors"]
             if factor["feature"] == "Price_USD"
         )
-        self.assertEqual(price_effect["impact_percentage_points"], 70)
+        self.assertIsInstance(price_effect["impact_percentage_points"], float)
         self.assertGreater(price_effect["importance_percentage"], 0)
         ram_effect = next(
             factor
@@ -429,6 +617,91 @@ class ApiRouteTests(unittest.TestCase):
         response = self.client.get("/phones/popular")
         self.assertEqual(response.status_code, 200)
         self.assertGreater(len(response.json()["items"]), 0)
+        self.assertIn("recommendation_score", response.json()["items"][0])
+
+    def test_phone_ratings_update_the_average_and_persist(self):
+        previous_rating = float(self.phone["Rating"])
+        response = self.client.post(
+            f"/phones/{self.phone_id}/rating",
+            json={"rating": 80},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["rating"], round((previous_rating + 80) / 2, 2))
+        self.assertEqual(response.json()["rating_count"], 2)
+
+        response = self.client.post(
+            f"/phones/{self.phone_id}/rating",
+            json={"rating": 60},
+        )
+        self.assertEqual(response.status_code, 200)
+        expected_average = round((previous_rating + 80 + 60) / 3, 2)
+        self.assertEqual(response.json()["rating"], expected_average)
+        self.assertEqual(response.json()["rating_count"], 3)
+        self.assertEqual(float(api.df.loc[api.df["Phone_ID"] == self.phone_id, "Rating"].iloc[0]), expected_average)
+        persisted = api.pd.read_csv(api.DATASET_PATH)
+        self.assertEqual(
+            float(persisted.loc[persisted["Phone_ID"] == self.phone_id, "Rating"].iloc[0]),
+            expected_average,
+        )
+        response = self.client.post(
+            "/phones/999999999/rating",
+            json={"rating": 75},
+        )
+        self.assertEqual(response.status_code, 404)
+
+    def test_admin_can_create_phone_without_rating_and_accept_first_rating(self):
+        response = self.client.post(
+            "/admin/signup",
+            json={
+                "full_name": "Test Admin",
+                "email": "admin@example.com",
+                "password": "test-password",
+            },
+        )
+        self.assertEqual(response.status_code, 201)
+        payload = self.admin_phone_payload("Unrated API Test Phone")
+        response = self.client.post(
+            "/admin/phones",
+            headers=self.admin_headers(),
+            json=payload,
+        )
+        self.assertEqual(response.status_code, 201)
+        created_phone_id = response.json()["phone_id"]
+        self.assertIsNone(response.json()["rating"])
+
+        response = self.client.post(
+            f"/phones/{created_phone_id}/rating",
+            json={"rating": 85},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["rating"], 85)
+        self.assertEqual(response.json()["rating_count"], 1)
+
+    def test_admin_update_preserves_visitor_average_rating(self):
+        response = self.client.post(
+            "/admin/signup",
+            json={
+                "full_name": "Test Admin",
+                "email": "admin@example.com",
+                "password": "test-password",
+            },
+        )
+        self.assertEqual(response.status_code, 201)
+        headers = self.admin_headers()
+        rated = self.client.post(
+            f"/phones/{self.phone_id}/rating",
+            json={"rating": 80},
+        )
+        self.assertEqual(rated.status_code, 200)
+
+        updated = self.client.put(
+            f"/admin/phones/{self.phone_id}",
+            headers=headers,
+            json=self.admin_phone_payload("Updated API Test Phone"),
+        )
+
+        self.assertEqual(updated.status_code, 200)
+        self.assertEqual(updated.json()["rating"], rated.json()["rating"])
 
     def test_admin_auth_and_catalog_crud_routes(self):
         response = self.client.get("/admin/status")

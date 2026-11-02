@@ -7,7 +7,6 @@ const emptyPhone = {
   brand: "",
   series_tier: "Budget",
   price_usd: "",
-  rating: "",
   processor: "",
   operating_system: "",
   specification: "",
@@ -17,7 +16,6 @@ const emptyPhone = {
   display_spec: "",
   refresh_rate_hz: "",
   camera_spec: "",
-  memory: "",
   has_fingerprint: "Not listed",
   has_face_unlock: "Not listed",
   image_search_url: "",
@@ -30,7 +28,6 @@ const fields = [
   ["brand", "brand", "text", true],
   ["series_tier", "seriesTier", "select", true],
   ["price_usd", "price", "number", true],
-  ["rating", "rating", "number", true],
   ["processor", "processor", "text", true],
   ["operating_system", "operatingSystem", "text", false],
   ["specification", "specification", "text", false],
@@ -40,7 +37,6 @@ const fields = [
   ["display_spec", "displaySpec", "text", true],
   ["refresh_rate_hz", "refreshRate", "number", true],
   ["camera_spec", "cameraDetails", "text", true],
-  ["memory", "memory", "text", false],
   ["image_search_url", "imageUrl", "text", false],
   ["video_search_url", "videoUrl", "text", false],
   ["gif_search_url", "gifUrl", "text", false],
@@ -50,7 +46,6 @@ const datasetOptionsByField = {
   model: "models",
   brand: "brands",
   price_usd: "prices",
-  rating: "ratings",
   processor: "processors",
   operating_system: "operating_systems",
   specification: "specifications",
@@ -60,7 +55,12 @@ const datasetOptionsByField = {
   display_spec: "display_specs",
   refresh_rate_hz: "refresh_rate_hz",
   camera_spec: "camera_specs",
-  memory: "memories",
+};
+
+const seriesTierExamples = {
+  Budget: "Galaxy M/F, Tecno Spark, Redmi A/C",
+  "Mid-Range": "Galaxy A, OnePlus Nord, Redmi Note",
+  Flagship: "Galaxy S/Ultra, iPhone Pro Max, Xiaomi Ultra",
 };
 
 const adminTranslations = {
@@ -97,7 +97,6 @@ const adminTranslations = {
     brand: "Brand",
     seriesTier: "Series tier",
     price: "Price (USD)",
-    rating: "Rating (0-100)",
     processor: "Processor",
     operatingSystem: "Operating system",
     ram: "RAM (GB)",
@@ -107,7 +106,6 @@ const adminTranslations = {
     refreshRate: "Refresh rate (Hz)",
     specification: "Network and features",
     cameraDetails: "Camera description",
-    memory: "Memory / card support",
     hasFingerprint: "Fingerprint sensor",
     hasFaceUnlock: "Face unlock",
     notListed: "Not listed",
@@ -119,18 +117,19 @@ const adminTranslations = {
     saving: "Saving...",
     save: "Save changes",
     addToDataset: "Create phone",
+    clearForm: "Clear form",
     delete: "Delete phone",
     confirmDelete: "Delete this phone?",
-    added: "Phone added.",
-    updated: "Phone updated.",
-    deleted: "Phone deleted.",
-    accountCreated: "Admin account created. Sign in to manage the catalog.",
-    requestFailed: "The admin request failed. Check the backend and try again.",
-    catalogRefreshFailed: "The catalog was changed, but the finder price range could not be refreshed.",
+    added: "Phone added to the catalog.",
+    updated: "Phone details updated.",
+    deleted: "Phone removed from the catalog.",
+    accountCreated: "Your admin account is ready. Sign in to manage the catalog.",
+    requestFailed: "We couldn't complete the admin request. Check your connection and try again.",
+    catalogRefreshFailed: "The catalog was updated, but the phone finder couldn't refresh its price range.",
     invalidCredentials: "Invalid email or password.",
     accountExists: "An admin account has already been created.",
-    invalidForm: "Check the information and try again.",
-    serviceUnavailable: "The admin service is unavailable. Check the backend.",
+    invalidForm: "Some information is missing or invalid. Review the form and try again.",
+    serviceUnavailable: "The admin service is temporarily unavailable. Please try again later.",
   },
   am: {
     language: "ቋንቋ",
@@ -165,7 +164,6 @@ const adminTranslations = {
     brand: "ብራንድ",
     seriesTier: "የምርት ደረጃ",
     price: "ዋጋ (USD)",
-    rating: "ደረጃ (0-100)",
     processor: "ፕሮሰሰር",
     operatingSystem: "ኦፕሬቲንግ ሲስተም",
     ram: "RAM (GB)",
@@ -175,7 +173,6 @@ const adminTranslations = {
     refreshRate: "የስክሪን ፍጥነት (Hz)",
     specification: "ኔትወርክና ተጨማሪ መረጃ",
     cameraDetails: "የካሜራ መግለጫ",
-    memory: "ማህደር / የማስታወሻ ካርድ",
     hasFingerprint: "የጣት አሻራ ማንበቢያ",
     hasFaceUnlock: "በፊት መክፈቻ",
     notListed: "በዳታው ውስጥ የለም",
@@ -187,18 +184,19 @@ const adminTranslations = {
     saving: "በማስቀመጥ ላይ...",
     save: "ለውጦችን አስቀምጥ",
     addToDataset: "ስልክ ፍጠር",
+    clearForm: "ቅጹን አጽዳ",
     delete: "ስልኩን ሰርዝ",
     confirmDelete: "ይህን ስልክ ይሰርዙ?",
-    added: "ስልኩ ተጨምሯል።",
-    updated: "የስልኩ መረጃ ተስተካክሏል።",
-    deleted: "ስልኩ ተሰርዟል።",
-    accountCreated: "የአስተዳዳሪ መለያ ተፈጥሯል። ለመቀጠል ይግቡ።",
-    requestFailed: "ጥያቄው አልተሳካም። ባክኤንዱን ያረጋግጡና እንደገና ይሞክሩ።",
-    catalogRefreshFailed: "ዳታው ተቀይሯል፣ ግን የፈላጊውን የዋጋ ክልል ማደስ አልተቻለም።",
+    added: "ስልኩ ወደ ካታሎጉ ታክሏል።",
+    updated: "የስልኩ ዝርዝሮች ተስተካክለዋል።",
+    deleted: "ስልኩ ከካታሎጉ ተወግዷል።",
+    accountCreated: "የአስተዳዳሪ መለያዎ ዝግጁ ነው። ካታሎጉን ለማስተዳደር ይግቡ።",
+    requestFailed: "የአስተዳዳሪ ጥያቄውን ማጠናቀቅ አልተቻለም። ግንኙነቱን ያረጋግጡና እንደገና ይሞክሩ።",
+    catalogRefreshFailed: "ካታሎጉ ተዘምኗል፣ ግን የስልክ ፈላጊውን የዋጋ ክልል ማደስ አልተቻለም።",
     invalidCredentials: "ኢሜይሉ ወይም የይለፍ ቃሉ ትክክል አይደሉም።",
     accountExists: "የአስተዳዳሪ መለያ አስቀድሞ ተፈጥሯል።",
-    invalidForm: "መረጃውን ያረጋግጡና እንደገና ይሞክሩ።",
-    serviceUnavailable: "የአስተዳዳሪ አገልግሎቱ አይገኝም። ባክኤንዱን ያረጋግጡ።",
+    invalidForm: "አንዳንድ መረጃዎች የጎደሉ ወይም የተሳሳቱ ናቸው። ቅጹን አረጋግጠው እንደገና ይሞክሩ።",
+    serviceUnavailable: "የአስተዳዳሪ አገልግሎቱ ለጊዜው አይገኝም። ቆይተው እንደገና ይሞክሩ።",
   },
 };
 
@@ -329,8 +327,10 @@ function AdminPanel({
         headers: { "X-Admin-Token": adminToken },
       });
       setForm(Object.fromEntries(
-        Object.entries(response.data).filter(([key]) => key !== "phone_id")
-          .map(([key, value]) => [key, String(value)])
+        Object.entries(response.data).filter(
+          ([key]) => !["phone_id", "rating", "memory"].includes(key)
+        )
+          .map(([key, value]) => [key, value == null ? "" : String(value)])
       ));
     } catch (requestError) {
       setError(getErrorMessage(requestError, language));
@@ -389,7 +389,6 @@ function AdminPanel({
     const payload = {
       ...form,
       price_usd: Number(form.price_usd),
-      rating: Number(form.rating),
       ram_gb: Number(form.ram_gb),
       storage_gb: Number(form.storage_gb),
       battery_mah: Number(form.battery_mah),
@@ -447,6 +446,12 @@ function AdminPanel({
 
   const updateForm = (event) => {
     setForm((currentForm) => ({ ...currentForm, [event.target.name]: event.target.value }));
+  };
+
+  const clearNewPhoneForm = () => {
+    setForm({ ...emptyPhone });
+    setError("");
+    setNotice("");
   };
 
   return (
@@ -604,25 +609,28 @@ function AdminPanel({
                     <div className="filter-field" key={name}>
                       <label htmlFor={`admin-${name}`}>{text[label]}</label>
                       {type === "select" ? (
-                        <select
-                          id={`admin-${name}`}
-                          name={name}
-                          value={form[name]}
-                          onChange={updateForm}
-                          required={required}
-                        >
-                          {["Budget", "Mid-Range", "Flagship"].map((tier) => (
-                            <option key={tier} value={tier}>{tier}</option>
-                          ))}
-                        </select>
+                        <>
+                          <select
+                            id={`admin-${name}`}
+                            name={name}
+                            value={form[name]}
+                            onChange={updateForm}
+                            required={required}
+                          >
+                            {["Budget", "Mid-Range", "Flagship"].map((tier) => (
+                              <option key={tier} value={tier}>
+                                {tier} ({seriesTierExamples[tier]})
+                              </option>
+                            ))}
+                          </select>
+                        </>
                       ) : (
                         <input
                           id={`admin-${name}`}
                           name={name}
                           type={type}
-                          min={name === "rating" ? "0" : undefined}
-                          max={name === "rating" ? "100" : undefined}
-                          step={name === "price_usd" || name === "rating" ? "0.01" : "1"}
+                          step={name === "price_usd" ? "0.01" : "1"}
+                          min={name === "price_usd" ? "0.01" : "1"}
                           list={
                             (options[datasetOptionsByField[name]] || []).length
                               ? `admin-${name}-options`
@@ -663,6 +671,16 @@ function AdminPanel({
                   <button className="search-button" type="submit" disabled={busy}>
                     {busy ? text.saving : selectedPhoneId ? text.save : text.addToDataset}
                   </button>
+                  {!selectedPhoneId && (
+                    <button
+                      className="clear-button"
+                      type="button"
+                      onClick={clearNewPhoneForm}
+                      disabled={busy}
+                    >
+                      {text.clearForm}
+                    </button>
+                  )}
                   {selectedPhoneId && (
                     <button className="admin-delete" type="button" onClick={deletePhone} disabled={busy}>{text.delete}</button>
                   )}
