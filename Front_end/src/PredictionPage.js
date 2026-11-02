@@ -12,9 +12,9 @@ const initialForm = {
   ram_gb: "",
   storage_gb: "",
   battery_mah: "",
-  display_size_inches: "",
+  display_spec: "",
   refresh_rate_hz: "",
-  main_camera_mp: "",
+  camera_spec: "",
   operating_system: "",
   network_connectivity: "",
   has_fingerprint: "",
@@ -26,7 +26,7 @@ const labels = {
     back: "Back to home",
     eyebrow: "NEW PHONE PREDICTION",
     title: "Predict a phone recommendation",
-    subtitle: "Enter the phone details below. We will compare it with the 11 closest catalog phones and show the majority recommendation.",
+    subtitle: "Enter the phone details to get a recommendation.",
     product: "Phone details",
     model: "Phone model",
     brand: "Brand",
@@ -36,9 +36,9 @@ const labels = {
     ram: "RAM (GB)",
     storage: "Storage (GB)",
     battery: "Battery (mAh)",
-    displaySize: "Display size (inches)",
+    displaySpec: "Display specification",
     refreshRate: "Refresh rate (Hz)",
-    mainCamera: "Main camera (MP)",
+    cameraSpec: "Camera specification",
     operatingSystem: "Operating system",
     connectivity: "Network connectivity",
     fingerprint: "Fingerprint sensor",
@@ -46,32 +46,38 @@ const labels = {
     choose: "Choose",
     yes: "Yes",
     no: "No",
-    predict: "Find 11 matches and predict",
-    predicting: "Comparing phones...",
+    predict: "Get recommendation",
+    predicting: "Predicting...",
     error: "Could not predict this phone. Check the details and try again.",
-    result: "Prediction from the 11 closest phones",
+    predictionRangeNote: "Supported input ranges: price USD {priceMin}–{priceMax}, RAM {ramMin}–{ramMax} GB, storage {storageMin}–{storageMax} GB, battery {batteryMin}–{batteryMax} mAh, and refresh rate {refreshMin}–{refreshMax} Hz.",
+    tierPriceNote: "For {tier} phones, the allowed price range is USD {priceMin}–{priceMax}.",
+    result: "Random Forest recommendation",
     recommended: "Recommended",
     notRecommended: "Not Recommended",
-    neighborVotes: "{yes} of 11 closest phones recommend it; {no} do not.",
-    forest: "Random Forest prediction",
-    similarity: "{score}% match",
-    modelNameMatch: "Name match: {score}%",
-    closestPhones: "11 closest catalog phones",
-    testScores: "Random Forest test scores",
-    testRows: "Evaluated on {count} held-out phones",
-    accuracy: "Accuracy",
-    precision: "Precision",
-    recall: "Recall",
-    f1: "F1 score",
-    metricsLoading: "Loading model test scores...",
-    metricsError: "Model test scores could not be loaded.",
+    confidence: "Random Forest confidence",
+    forestPrediction: "Random Forest prediction",
+    howItWorksTitle: "How the Random Forest works",
+    confidenceNote: "This is the model's predicted-class probability, not a phone quality rating.",
+    classProbabilities: "Class probabilities",
+    whyResult: "Why did it predict this?",
+    noFactors: "No single input differed materially from its typical training-set value; the forest combines multiple fields.",
+    forestDecisionWhy: "The final decision comes from the Random Forest; comparisons below show how its probability changes for individual attributes.",
+    factorImpact: "{feature} = {value} (overall model importance: {importance}%) changed the Recommended probability {direction} by {impact} percentage points compared with the typical training value ({baseline}).",
+    factorNoImpact: "{feature} = {value} (overall model importance: {importance}%) made no measurable change to the Recommended probability compared with the typical training value ({baseline}).",
+    trainingLabelRate: "Dataset labels: {rate}% Recommended among {count} training phones {scope}.",
+    exactValueScope: "with this exact value",
+    priceBandScope: "in this price range",
+    raised: "up",
+    lowered: "down",
+    explanationNote: "A positive change means this value raises the model's estimated Recommended probability versus the typical value; a negative change lowers it. The same value can have a different effect in combination with other attributes. Overall importance is the attribute's share of the forest's impurity-based split importance, not a quality score or user-preference weight. Dataset-label rates are historical associations, not verified quality judgments. These are one-field model what-ifs, not proof of cause; the model learns dataset-provided labels.",
+    howItWorks: "The pipeline fills missing numeric values with training-set medians, encodes categories, and converts camera and display specifications into separate TF-IDF word features. Phone model names are not used to predict recommendations. One Random Forest of 200 decision trees estimates probabilities for Recommended and Not Recommended; the class with the higher probability is selected. Confidence is not calibrated certainty or a measure of phone quality.",
     optionsError: "Suggestions could not load; you can still enter the values manually.",
   },
   am: {
     back: "ወደ መነሻ ተመለስ",
     eyebrow: "የአዲስ ስልክ ትንበያ",
     title: "የስልክ ምክር ይተንብዩ",
-    subtitle: "ከታች ያሉትን የስልክ መረጃዎች ያስገቡ። ከ11 በጣም ተመሳሳይ ስልኮች ጋር አነጻጽረን የብዙሃኑን ምክር እናሳያለን።",
+    subtitle: "የስልኩን መረጃ ያስገቡና ምክር ያግኙ።",
     product: "የስልክ መረጃ",
     model: "የስልክ ሞዴል",
     brand: "ብራንድ",
@@ -81,9 +87,9 @@ const labels = {
     ram: "RAM (GB)",
     storage: "ማከማቻ (GB)",
     battery: "ባትሪ (mAh)",
-    displaySize: "የስክሪን መጠን (ኢንች)",
+    displaySpec: "የስክሪን መግለጫ",
     refreshRate: "የማደሻ ፍጥነት (Hz)",
-    mainCamera: "ዋና ካሜራ (MP)",
+    cameraSpec: "የካሜራ መግለጫ",
     operatingSystem: "ኦፕሬቲንግ ሲስተም",
     connectivity: "የኔትወርክ ግንኙነት",
     fingerprint: "የጣት አሻራ",
@@ -91,40 +97,89 @@ const labels = {
     choose: "ይምረጡ",
     yes: "አዎ",
     no: "አይ",
-    predict: "11 ተመሳሳይ ስልኮችን ፈልግና ተንብይ",
-    predicting: "ስልኮችን በማነጻጸር ላይ...",
+    predict: "ምክር ያግኙ",
+    predicting: "በመተንበይ ላይ...",
     error: "የስልኩን ትንበያ ማዘጋጀት አልተቻለም። መረጃዎቹን አረጋግጠው እንደገና ይሞክሩ።",
-    result: "ከ11 ተመሳሳይ ስልኮች የተገኘ ትንበያ",
+    predictionRangeNote: "የተደገፉ የግቤት ክልሎች፦ ዋጋ USD {priceMin}–{priceMax}፣ RAM {ramMin}–{ramMax} GB፣ ማከማቻ {storageMin}–{storageMax} GB፣ ባትሪ {batteryMin}–{batteryMax} mAh እና የማደሻ ፍጥነት {refreshMin}–{refreshMax} Hz።",
+    tierPriceNote: "ለ{tier} ስልኮች የተፈቀደው የዋጋ ክልል USD {priceMin}–{priceMax} ነው።",
+    result: "የRandom Forest የስልክ ምክር",
     recommended: "ይመከራል",
     notRecommended: "አይመከርም",
-    neighborVotes: "ከ11 ተመሳሳይ ስልኮች {yes} ይመክራሉ፤ {no} አይመክሩም።",
-    forest: "የRandom Forest ትንበያ",
-    similarity: "{score}% ተመሳሳይነት",
-    modelNameMatch: "የሞዴል ስም ተዛማጅነት፦ {score}%",
-    closestPhones: "11 በጣም ተመሳሳይ ስልኮች",
-    testScores: "የRandom Forest የሙከራ ውጤቶች",
-    testRows: "ባልተጠቀመባቸው {count} ስልኮች ላይ ተገምግሟል",
-    accuracy: "ትክክለኛነት",
-    precision: "ትክክለኛ ትንበያ",
-    recall: "ማስታወስ",
-    f1: "F1 ውጤት",
-    metricsLoading: "የሞዴሉ የሙከራ ውጤቶች በመጫን ላይ...",
-    metricsError: "የሞዴሉን የሙከራ ውጤቶች ማግኘት አልተቻለም።",
+    confidence: "የRandom Forest እምነት",
+    forestPrediction: "የRandom Forest ትንበያ",
+    howItWorksTitle: "Random Forest እንዴት ይሰራል?",
+    confidenceNote: "ይህ የሞዴሉ የተመረጠው ውጤት ዕድል ነው፤ የስልኩ ጥራት ውጤት አይደለም።",
+    classProbabilities: "የምድብ ዕድሎች",
+    whyResult: "ለምን ይህን ውጤት መረጠ?",
+    noFactors: "አንድም መረጃ ከስልጠና ዳታው የተለመደ እሴት በትልቅ ልዩነት አልተለየም፤ Random Forest ብዙ መረጃዎችን በአንድነት ይጠቀማል።",
+    forestDecisionWhy: "የመጨረሻው ውሳኔ በRandom Forest የተሰጠ ነው፤ ከታች ያሉት ንጽጽሮች እያንዳንዱ መረጃ የሞዴሉን ዕድል እንዴት እንደሚቀይር ያሳያሉ።",
+    factorImpact: "{feature} = {value} (አጠቃላይ የሞዴል አስፈላጊነት፦ {importance}%) የሚመከራል ዕድልን ከተለመደው የስልጠና እሴት ({baseline}) ጋር ሲነጻጸር {direction} {impact} በመቶ ነጥብ ቀይሮታል።",
+    factorNoImpact: "{feature} = {value} (አጠቃላይ የሞዴል አስፈላጊነት፦ {importance}%) ከተለመደው የስልጠና እሴት ({baseline}) ጋር ሲነጻጸር በሚመከራል ዕድል ላይ ሊለካ የሚችል ለውጥ አላመጣም።",
+    trainingLabelRate: "የዳታሴት መለያዎች፦ ከ{count} የስልጠና ስልኮች {rate}% ይመከራል ተብለዋል {scope}።",
+    exactValueScope: "በዚህ ትክክለኛ እሴት",
+    priceBandScope: "በዚህ የዋጋ ክልል",
+    raised: "ከፍ",
+    lowered: "ዝቅ",
+    explanationNote: "አዎንታዊ ለውጥ ይህ እሴት ከተለመደው እሴት ጋር ሲነጻጸር የሞዴሉን የሚመከራል ዕድል ከፍ እንደሚያደርግ ያሳያል፤ አሉታዊ ለውጥ ደግሞ ዕድሉን ያሳንሳል። አንድ እሴት ከሌሎች መረጃዎች ጋር ባለው ግንኙነት የተለያየ ተፅዕኖ ሊኖረው ይችላል። አጠቃላይ አስፈላጊነት በዛፎቹ የተሰጠውን የንጽጽር አስፈላጊነት ድርሻ ያሳያል፤ የጥራት ወይም የተጠቃሚ ምርጫ ክብደት አይደለም። የዳታሴት መለያ መጠኖች በዳታው ውስጥ ያለ ታሪካዊ ግንኙነት ናቸው እንጂ የስልክ ጥራት የተረጋገጠ ፍርድ አይደሉም። እነዚህ የአንድ መረጃ ምናባዊ ለውጦች ናቸው እንጂ መንስኤን አያረጋግጡም፤ ሞዴሉ በዳታሴት መለያዎች ይማራል።",
+    howItWorks: "ሂደቱ የጎደሉ ቁጥራዊ እሴቶችን በስልጠና ዳታ ሚዲያን ይሞላል፣ ምድቦችን ያመሳጥራል፣ የካሜራ እና የስክሪን መግለጫዎችን ወደ TF-IDF ቃላት ይቀይራል። የስልክ ሞዴል ስም ትንበያውን ለማድረግ አይጠቀምም። አንድ Random Forest ከ200 የውሳኔ ዛፎች የተገኙ ዕድሎችን ያሰላል፤ ከፍተኛ ዕድል ያለው ምድብ ይመረጣል። እምነት የስልክ ጥራት መለኪያ ወይም ፍጹም እርግጠኝነት አይደለም።",
     optionsError: "የምርጫ ጥቆማዎች አልተጫኑም፤ መረጃዎቹን በእጅ ማስገባት ይችላሉ።",
   },
 };
 
 function PredictionPage({ language, onBack }) {
   const text = labels[language] || labels.en;
+  const featureLabels = {
+    Model: text.model,
+    Brand: text.brand,
+    Series_Tier: text.seriesTier,
+    Price_USD: text.price,
+    Processor: text.processor,
+    RAM_GB: text.ram,
+    Storage_GB: text.storage,
+    Battery_mAh: text.battery,
+    Display_Spec: text.displaySpec,
+    Refresh_Rate_Hz: text.refreshRate,
+    Camera_Spec: text.cameraSpec,
+    OperatingSystem: text.operatingSystem,
+    Network_Connectivity: text.connectivity,
+    Has_Fingerprint: text.fingerprint,
+    Has_Face_Unlock: text.faceUnlock,
+  };
   const [form, setForm] = useState(initialForm);
   const [options, setOptions] = useState({});
   const [optionsError, setOptionsError] = useState(false);
-  const [modelMetrics, setModelMetrics] = useState(null);
-  const [metricsError, setMetricsError] = useState(false);
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-
+  const predictionRanges = options.prediction_input_ranges;
+  const tierPriceRange = options.prediction_tier_price_ranges?.[form.series_tier];
+  const inputRange = (name) => {
+    const range = predictionRanges?.[name];
+    return range ? { min: range.minimum, max: range.maximum } : {};
+  };
+  const formatRangeValue = (value) =>
+    Number(value).toLocaleString(language === "am" ? "am-ET" : "en-US", {
+      maximumFractionDigits: 2,
+    });
+  const predictionRangeNote = predictionRanges
+    ? text.predictionRangeNote
+        .replace("{priceMin}", formatRangeValue(predictionRanges.price_usd.minimum))
+        .replace("{priceMax}", formatRangeValue(predictionRanges.price_usd.maximum))
+        .replace("{ramMin}", formatRangeValue(predictionRanges.ram_gb.minimum))
+        .replace("{ramMax}", formatRangeValue(predictionRanges.ram_gb.maximum))
+        .replace("{storageMin}", formatRangeValue(predictionRanges.storage_gb.minimum))
+        .replace("{storageMax}", formatRangeValue(predictionRanges.storage_gb.maximum))
+        .replace("{batteryMin}", formatRangeValue(predictionRanges.battery_mah.minimum))
+        .replace("{batteryMax}", formatRangeValue(predictionRanges.battery_mah.maximum))
+        .replace("{refreshMin}", formatRangeValue(predictionRanges.refresh_rate_hz.minimum))
+        .replace("{refreshMax}", formatRangeValue(predictionRanges.refresh_rate_hz.maximum))
+    : "";
+  const tierPriceNote = tierPriceRange
+    ? text.tierPriceNote
+        .replace("{tier}", form.series_tier)
+        .replace("{priceMin}", formatRangeValue(tierPriceRange.minimum))
+        .replace("{priceMax}", formatRangeValue(tierPriceRange.maximum))
+    : "";
   useEffect(() => {
     let active = true;
     axios.get(`${API_URL}/phones/options`)
@@ -133,13 +188,6 @@ function PredictionPage({ language, onBack }) {
       })
       .catch(() => {
         if (active) setOptionsError(true);
-      });
-    axios.get(`${API_URL}/model/metrics`)
-      .then((response) => {
-        if (active) setModelMetrics(response.data);
-      })
-      .catch(() => {
-        if (active) setMetricsError(true);
       });
     return () => {
       active = false;
@@ -161,9 +209,7 @@ function PredictionPage({ language, onBack }) {
       "ram_gb",
       "storage_gb",
       "battery_mah",
-      "display_size_inches",
       "refresh_rate_hz",
-      "main_camera_mp",
     ];
     const payload = { ...form };
     numericFields.forEach((field) => {
@@ -173,8 +219,13 @@ function PredictionPage({ language, onBack }) {
       const response = await axios.post(`${API_URL}/phones/predict-new`, payload);
       setResult(response.data);
     } catch (requestError) {
+      const detail = requestError.response?.data?.detail;
       setError(
-        requestError.response?.data?.detail || text.error
+        typeof detail === "string"
+          ? detail
+          : Array.isArray(detail)
+            ? detail.map((item) => item.msg).filter(Boolean).join(" ")
+            : text.error
       );
     } finally {
       setLoading(false);
@@ -264,19 +315,31 @@ function PredictionPage({ language, onBack }) {
               {field("model", text.model)}
               {field("brand", text.brand, "text", options.brands || [])}
               {seriesTierSelect()}
-              {field("price_usd", text.price, "number", [], { min: "0.01" })}
+              {field(
+                "price_usd",
+                text.price,
+                "number",
+                [],
+                tierPriceRange
+                  ? { min: tierPriceRange.minimum, max: tierPriceRange.maximum }
+                  : inputRange("price_usd")
+              )}
               {field("processor", text.processor, "text", options.processors || [])}
-              {field("ram_gb", text.ram, "number", options.ram_gb || [])}
-              {field("storage_gb", text.storage, "number", options.storage_gb || [])}
-              {field("battery_mah", text.battery, "number", options.battery_mah || [])}
-              {field("display_size_inches", text.displaySize, "number", options.display_size_inches || [])}
-              {field("refresh_rate_hz", text.refreshRate, "number", options.refresh_rate_hz || [])}
-              {field("main_camera_mp", text.mainCamera, "number", options.camera_mp || [])}
+              {field("ram_gb", text.ram, "number", options.ram_gb || [], inputRange("ram_gb"))}
+              {field("storage_gb", text.storage, "number", options.storage_gb || [], inputRange("storage_gb"))}
+              {field("battery_mah", text.battery, "number", options.battery_mah || [], inputRange("battery_mah"))}
+              {field("display_spec", text.displaySpec, "text", options.display_specs || [])}
+              {field("refresh_rate_hz", text.refreshRate, "number", options.refresh_rate_hz || [], inputRange("refresh_rate_hz"))}
+              {field("camera_spec", text.cameraSpec, "text", options.camera_specs || [])}
               {field("operating_system", text.operatingSystem, "text", options.operating_systems || [])}
               {field("network_connectivity", text.connectivity, "text", options.network_connectivities || [])}
               {select("has_fingerprint", text.fingerprint)}
               {select("has_face_unlock", text.faceUnlock)}
             </div>
+            {predictionRangeNote && (
+              <p className="prediction-hint">{predictionRangeNote}</p>
+            )}
+            {tierPriceNote && <p className="prediction-hint">{tierPriceNote}</p>}
             {optionsError && <p className="prediction-hint">{text.optionsError}</p>}
             {error && <p className="error-message" role="alert">{error}</p>}
             <button className="search-button prediction-submit" type="submit" disabled={loading}>
@@ -293,60 +356,62 @@ function PredictionPage({ language, onBack }) {
                     {result.recommended ? text.recommended : text.notRecommended}
                   </span>
                 </h2>
-                <p>{text.neighborVotes
-                  .replace("{yes}", result.vote_counts.Recommended)
-                  .replace("{no}", result.vote_counts["Not Recommended"])}</p>
-                <p>{text.forest}: {result.random_forest_prediction} ({result.random_forest_confidence}%)</p>
+                <p>{text.confidence}: {result.confidence}%</p>
+                <p>{text.confidenceNote}</p>
+                <p>{text.forestPrediction}: {result.random_forest_prediction}</p>
+                <p>
+                  {text.classProbabilities}: {text.recommended}{" "}
+                  {result.class_probabilities?.Recommended ?? 0}% ·{" "}
+                  {text.notRecommended}{" "}
+                  {result.class_probabilities?.["Not Recommended"] ?? 0}%
+                </p>
               </div>
-              <section className="prediction-test-scores" aria-label={text.testScores}>
-                <div className="prediction-test-scores-heading">
-                  <h3>{text.testScores}</h3>
-                  {modelMetrics && (
-                    <p>{text.testRows.replace("{count}", modelMetrics.test_rows)}</p>
-                  )}
-                </div>
-                {metricsError ? (
-                  <p className="prediction-metrics-error" role="status">{text.metricsError}</p>
-                ) : modelMetrics ? (
-                  <dl className="prediction-metrics-grid">
-                    {[
-                      ["accuracy", text.accuracy],
-                      ["precision", text.precision],
-                      ["recall", text.recall],
-                      ["f1", text.f1],
-                    ].map(([key, label]) => (
-                      <div key={key} className={`prediction-metric prediction-metric-${key}`}>
-                        <dt>{label}</dt>
-                        <dd>{(modelMetrics[key] * 100).toFixed(1)}%</dd>
-                      </div>
+              <section className="prediction-explanation">
+                <h3>{text.whyResult}</h3>
+                <p>{text.forestDecisionWhy}</p>
+                {result.explanation_factors?.length ? (
+                  <ul>
+                    {result.explanation_factors.map((factor) => (
+                      <li key={factor.feature}>
+                        {(factor.impact_percentage_points === 0
+                          ? text.factorNoImpact
+                          : text.factorImpact)
+                          .replace("{feature}", featureLabels[factor.feature] || factor.feature)
+                          .replace("{value}", factor.value)
+                          .replace("{baseline}", factor.baseline_value)
+                          .replace("{importance}", factor.importance_percentage)
+                          .replace(
+                            "{direction}",
+                            factor.impact_percentage_points > 0 ? text.raised : text.lowered
+                          )
+                          .replace("{impact}", Math.abs(factor.impact_percentage_points))}
+                        {factor.training_label_recommendation_rate !== null &&
+                          factor.training_label_recommendation_rate !== undefined && (
+                          <span className="prediction-impact-evidence">
+                            {" "}
+                            {text.trainingLabelRate
+                              .replace("{rate}", factor.training_label_recommendation_rate)
+                              .replace("{count}", factor.training_label_phone_count)
+                              .replace(
+                                "{scope}",
+                                factor.training_label_scope === "price_band"
+                                  ? text.priceBandScope
+                                  : text.exactValueScope
+                              )}
+                          </span>
+                        )}
+                      </li>
                     ))}
-                  </dl>
+                  </ul>
                 ) : (
-                  <p className="prediction-metrics-loading" role="status">{text.metricsLoading}</p>
+                  <p>{text.noFactors}</p>
                 )}
+                <p>{text.explanationNote}</p>
               </section>
-              <h2>{text.closestPhones}</h2>
-              <ol className="prediction-neighbor-list">
-                {result.neighbors.map((phone) => (
-                  <li key={phone.phone_id}>
-                    <div>
-                      <strong>{phone.model}</strong>
-                      <span>
-                        <span className={`neighbor-recommendation ${phone.recommendation_label === "Recommended" ? "is-recommended" : "is-not-recommended"}`}>
-                          {phone.recommendation_label}
-                        </span>
-                        <span className="neighbor-model-name-match">
-                          {text.modelNameMatch.replace("{score}", phone.model_name_similarity_score)}
-                        </span>
-                        {" · "}
-                        {new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(phone.price_usd)}
-                        {" · "}{phone.ram_gb} GB RAM · {phone.storage_gb} GB
-                      </span>
-                    </div>
-                    <span>{text.similarity.replace("{score}", phone.similarity_score)}</span>
-                  </li>
-                ))}
-              </ol>
+              <details className="prediction-explainer">
+                <summary>{text.howItWorksTitle}</summary>
+                <p>{text.howItWorks}</p>
+              </details>
             </section>
           )}
         </div>

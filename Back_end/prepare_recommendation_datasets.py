@@ -7,14 +7,12 @@ if __package__:
     from .recommendation_model import (
         LINK_COLUMNS,
         MODEL_FEATURE_COLUMNS,
-        SERIES_TIER_CODES,
         SOURCE_LABEL_COLUMN,
     )
 else:
     from recommendation_model import (
         LINK_COLUMNS,
         MODEL_FEATURE_COLUMNS,
-        SERIES_TIER_CODES,
         SOURCE_LABEL_COLUMN,
     )
 
@@ -26,24 +24,29 @@ TRAINING_PATH = BACKEND_DIR / "SmartphoneDataset_Training_Clean.csv"
 TEST_PATH = BACKEND_DIR / "SmartphoneDataset_Test.csv"
 ID_COLUMN = "Phone_ID"
 NUMERIC_FEATURES = {
-    "Series_Tier_Code",
     "Price_USD",
     "Rating",
     "RAM_GB",
     "Storage_GB",
     "Battery_mAh",
-    "Display_Size_Inches",
     "Refresh_Rate_Hz",
-    "Main_Camera_MP",
     "Has_Fingerprint",
     "Has_Face_Unlock",
 }
 DATASET_COLUMNS = (
     ID_COLUMN,
+    "Model",
     *MODEL_FEATURE_COLUMNS,
+    "Rating",
     SOURCE_LABEL_COLUMN,
     *LINK_COLUMNS,
 )
+REMOVED_SOURCE_COLUMNS = {
+    "Series_Tier_Code",
+    "Display_Size_Inches",
+    "Main_Camera_MP",
+    "Market",
+}
 
 
 def clean_source():
@@ -53,7 +56,9 @@ def clean_source():
         raise ValueError(
             f"Smartphone dataset is missing columns: {sorted(missing_columns)}"
         )
-    unexpected_columns = set(source.columns).difference(DATASET_COLUMNS)
+    unexpected_columns = set(source.columns).difference(
+        set(DATASET_COLUMNS) | REMOVED_SOURCE_COLUMNS
+    )
     if unexpected_columns:
         raise ValueError(
             f"Smartphone dataset contains unexpected columns: "
@@ -77,15 +82,9 @@ def clean_source():
     for column in ("Has_Fingerprint", "Has_Face_Unlock", SOURCE_LABEL_COLUMN):
         if not set(source[column].unique()).issubset({0, 1}):
             raise ValueError(f"{column} values must be binary 0/1.")
-    source["Series_Tier_Code"] = pd.to_numeric(
-        source["Series_Tier_Code"], errors="coerce"
-    )
-    expected_tier_codes = source["Series_Tier"].map(SERIES_TIER_CODES)
-    if source["Series_Tier_Code"].isna().any() or not source[
-        "Series_Tier_Code"
-    ].eq(expected_tier_codes).all():
-        raise ValueError("Series_Tier_Code does not match Series_Tier.")
-    for column in set(MODEL_FEATURE_COLUMNS).difference(NUMERIC_FEATURES):
+    for column in (
+        set(MODEL_FEATURE_COLUMNS).difference(NUMERIC_FEATURES) | {"Model"}
+    ):
         source[column] = source[column].fillna("").astype(str).str.strip()
         if source[column].eq("").any():
             raise ValueError(f"{column} contains missing or blank values.")

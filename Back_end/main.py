@@ -15,6 +15,7 @@ from urllib.parse import quote_plus
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
+import numpy as np
 import pandas as pd
 from pydantic import BaseModel, Field
 from sklearn.metrics import (
@@ -37,28 +38,28 @@ if __package__:
         LINK_COLUMNS,
         LABEL_COLUMN,
         MODEL_FEATURE_COLUMNS,
-        SERIES_TIER_CODES,
+        MODEL_NUMERIC_FEATURES,
         SOURCE_LABEL_COLUMN,
         build_classifier,
         build_model_features,
+        feature_importance_weights,
         normalized_model_group,
         parse_ram_gb,
         price_values,
-        recommendation_labels,
     )
 else:
     from recommendation_model import (
         LINK_COLUMNS,
         LABEL_COLUMN,
         MODEL_FEATURE_COLUMNS,
-        SERIES_TIER_CODES,
+        MODEL_NUMERIC_FEATURES,
         SOURCE_LABEL_COLUMN,
         build_classifier,
         build_model_features,
+        feature_importance_weights,
         normalized_model_group,
         parse_ram_gb,
         price_values,
-        recommendation_labels,
     )
 
 app = FastAPI(title="Smartphone Recommendation API")
@@ -77,7 +78,9 @@ TEXT_SEARCH_THRESHOLD = 0.72
 ID_COLUMN = "Phone_ID"
 SOURCE_DATASET_COLUMNS = (
     ID_COLUMN,
+    "Model",
     *MODEL_FEATURE_COLUMNS,
+    "Rating",
     SOURCE_LABEL_COLUMN,
     *LINK_COLUMNS,
 )
@@ -111,6 +114,12 @@ def validate_source_dataset(dataset_name, dataset):
         raise ValueError(f"The {dataset_name} dataset has no rows.")
     if dataset[ID_COLUMN].isna().any() or dataset[ID_COLUMN].duplicated().any():
         raise ValueError(f"The {dataset_name} dataset has invalid phone IDs.")
+    if (
+        dataset["Model"].isna().any()
+        or dataset["Model"].astype(str).str.strip().eq("").any()
+        or pd.to_numeric(dataset["Rating"], errors="coerce").isna().any()
+    ):
+        raise ValueError(f"The {dataset_name} dataset has invalid phone metadata.")
     if not set(pd.to_numeric(dataset[SOURCE_LABEL_COLUMN], errors="coerce")).issubset(
         {0, 1}
     ):
@@ -142,7 +151,6 @@ def build_api_dataset(source):
     frame["Price"] = frame["Price_USD"].map(lambda value: f"${value:.2f}")
     frame["Specification"] = frame["Network_Connectivity"]
     frame["RAM"] = frame["RAM_GB"].map(lambda value: f"{value:g} GB RAM")
-    frame["Camera"] = frame["Camera_Spec"]
     frame["Memory"] = "Not listed"
     frame["Internal_Storage"] = frame["Storage_GB"].map(
         lambda value: f"{value:g} GB" if value > 0 else "Not listed"
@@ -179,6 +187,35 @@ for dataset_name, dataset in (
 ):
     if dataset["_price_usd"].isna().any():
         raise ValueError(f"The {dataset_name} dataset has invalid smartphone prices.")
+
+PREDICTION_INPUT_RANGES = {
+    api_field: {
+        "minimum": float(training_df[column].min()),
+        "maximum": float(training_df[column].max()),
+    }
+    for api_field, column in (
+        ("price_usd", "Price_USD"),
+        ("ram_gb", "RAM_GB"),
+        ("storage_gb", "Storage_GB"),
+        ("battery_mah", "Battery_mAh"),
+        ("refresh_rate_hz", "Refresh_Rate_Hz"),
+    )
+}
+PREDICTION_TIER_PRICE_RANGES = {
+    "Budget": {"minimum": 60.0, "maximum": 175.0},
+    "Mid-Range": {"minimum": 180.0, "maximum": 600.0},
+    "Flagship": {"minimum": 650.0, "maximum": 1500.0},
+}
+PREDICTION_INPUT_RANGES["price_usd"] = {
+    "minimum": min(
+        price_range["minimum"]
+        for price_range in PREDICTION_TIER_PRICE_RANGES.values()
+    ),
+    "maximum": max(
+        price_range["maximum"]
+        for price_range in PREDICTION_TIER_PRICE_RANGES.values()
+    ),
+}
 
 
 @contextlib.contextmanager
@@ -245,6 +282,81 @@ initialize_popularity_database()
 
 
 model = build_classifier(training_df)
+model_feature_importance = feature_importance_weights(model)
+model_feature_importance_by_name = {
+    item["feature"]: item["importance_percentage"]
+    for item in model_feature_importance
+}
+training_model_features = build_model_features(training_df)
+explanation_baselines = {}
+for feature in MODEL_FEATURE_COLUMNS:
+    if feature in MODEL_NUMERIC_FEATURES:
+        explanation_baselines[feature] = float(
+            training_model_features[feature].median()
+        )
+    else:
+        explanation_baselines[feature] = training_model_features[
+            feature
+        ].mode().iloc[0]
+
+
+def recommendation_decision(features):
+    probabilities = model.predict_proba(features)[0]
+    prediction = str(model.classes_[int(probabilities.argmax())])
+    confidence = float(probabilities.max() * 100)
+    return prediction, confidence, probabilities
+
+
+def format_explanation_value(value):
+    if isinstance(value, (int, float, np.integer, np.floating)):
+        return f"{float(value):.2f}".rstrip("0").rstrip(".")
+    return str(value)
+
+
+def training_label_association(feature, value):
+    observed_values = training_df[feature]
+    if feature == "Price_USD":
+        numeric_values = pd.to_numeric(observed_values, errors="raise")
+        bin_edges = np.unique(
+            np.quantile(numeric_values, np.linspace(0, 1, 6))
+        )
+        training_bins = np.searchsorted(
+            bin_edges[1:-1], numeric_values.to_numpy(), side="right"
+        )
+        value_bin = int(
+            np.searchsorted(bin_edges[1:-1], float(value), side="right")
+        )
+        matched_labels = training_df.loc[
+            training_bins == value_bin, SOURCE_LABEL_COLUMN
+        ]
+        scope = "price_band"
+    elif feature in MODEL_NUMERIC_FEATURES:
+        comparable_value = value
+        if feature in {"Has_Fingerprint", "Has_Face_Unlock"}:
+            comparable_value = "Yes" if float(value) == 1 else "No"
+        matched = observed_values.eq(comparable_value)
+        matched_labels = training_df.loc[matched, SOURCE_LABEL_COLUMN]
+        scope = "exact_value"
+    else:
+        normalized_values = observed_values.fillna("").astype(str).str.casefold()
+        matched = normalized_values.eq(str(value).casefold())
+        matched_labels = training_df.loc[matched, SOURCE_LABEL_COLUMN]
+        scope = "exact_value"
+
+    if matched_labels.empty:
+        return {
+            "recommendation_rate": None,
+            "phone_count": 0,
+            "scope": scope,
+        }
+    return {
+        "recommendation_rate": round(
+            float(pd.to_numeric(matched_labels, errors="raise").mean()) * 100,
+            1,
+        ),
+        "phone_count": int(len(matched_labels)),
+        "scope": scope,
+    }
 
 
 def evaluate_model(test_data):
@@ -379,11 +491,20 @@ model_metrics = evaluate_model(test_df)
 def get_model_metrics():
     return {
         "model": "RandomForestClassifier",
-        "text_features": "TF-IDF word and word-pair features from phone model names",
+        "text_features": (
+            "TF-IDF word and word-pair features from camera and display "
+            "specifications"
+        ),
         "target": SOURCE_LABEL_COLUMN,
         "feature_columns": list(MODEL_FEATURE_COLUMNS),
-        "excluded_columns": [ID_COLUMN, *LINK_COLUMNS],
+        "excluded_columns": [ID_COLUMN, "Model", "Rating", *LINK_COLUMNS],
         "label_source": "Dataset-provided recommendation labels; not human-verified",
+        "feature_importance_method": (
+            "Random Forest impurity importance aggregated across encoded "
+            "columns for each original attribute; relative model usage, not "
+            "a measure of whether an attribute value is good or bad."
+        ),
+        "feature_importance": model_feature_importance,
         **model_metrics,
     }
 
@@ -461,14 +582,12 @@ class AdminPhoneInput(BaseModel):
     ram_gb: int = Field(gt=0, le=1024)
     storage_gb: int = Field(gt=0, le=100000)
     battery_mah: int = Field(gt=0, le=100000)
-    display_size_inches: float = Field(gt=0, le=100)
+    display_spec: str = Field(min_length=1, max_length=1000)
     refresh_rate_hz: int = Field(gt=0, le=1000)
-    camera: str = Field(default="", max_length=300)
-    camera_mp: int = Field(gt=0, le=10000)
+    camera_spec: str = Field(min_length=1, max_length=1000)
     memory: str = Field(default="", max_length=300)
     has_fingerprint: Literal["Yes", "No", "Not listed"] = "Not listed"
     has_face_unlock: Literal["Yes", "No", "Not listed"] = "Not listed"
-    market: str = Field(default="US", max_length=80)
     image_search_url: str = Field(default="", max_length=2000)
     video_search_url: str = Field(default="", max_length=2000)
     gif_search_url: str = Field(default="", max_length=2000)
@@ -478,22 +597,62 @@ class NewPhonePredictionInput(BaseModel):
     model: str = Field(min_length=1, max_length=120)
     brand: str = Field(min_length=1, max_length=80)
     series_tier: Literal["Budget", "Mid-Range", "Flagship"]
-    price_usd: float = Field(gt=0)
-    rating: Optional[float] = Field(default=None, ge=0, le=100)
+    price_usd: float = Field(
+        ge=PREDICTION_INPUT_RANGES["price_usd"]["minimum"],
+        le=PREDICTION_INPUT_RANGES["price_usd"]["maximum"],
+    )
     processor: str = Field(min_length=1, max_length=300)
-    ram_gb: float = Field(ge=0, le=1024)
-    storage_gb: float = Field(ge=0, le=100000)
-    battery_mah: float = Field(ge=0, le=100000)
-    display_spec: Optional[str] = Field(default=None, max_length=1000)
-    display_size_inches: float = Field(ge=0, le=100)
-    refresh_rate_hz: float = Field(ge=0, le=1000)
-    camera_spec: Optional[str] = Field(default=None, max_length=1000)
-    main_camera_mp: float = Field(ge=0, le=10000)
+    ram_gb: float = Field(
+        ge=PREDICTION_INPUT_RANGES["ram_gb"]["minimum"],
+        le=PREDICTION_INPUT_RANGES["ram_gb"]["maximum"],
+    )
+    storage_gb: float = Field(
+        ge=PREDICTION_INPUT_RANGES["storage_gb"]["minimum"],
+        le=PREDICTION_INPUT_RANGES["storage_gb"]["maximum"],
+    )
+    battery_mah: float = Field(
+        ge=PREDICTION_INPUT_RANGES["battery_mah"]["minimum"],
+        le=PREDICTION_INPUT_RANGES["battery_mah"]["maximum"],
+    )
+    display_spec: str = Field(min_length=1, max_length=1000)
+    refresh_rate_hz: float = Field(
+        ge=PREDICTION_INPUT_RANGES["refresh_rate_hz"]["minimum"],
+        le=PREDICTION_INPUT_RANGES["refresh_rate_hz"]["maximum"],
+    )
+    camera_spec: str = Field(min_length=1, max_length=1000)
     operating_system: str = Field(min_length=1, max_length=120)
     network_connectivity: str = Field(min_length=1, max_length=500)
     has_fingerprint: Literal["Yes", "No"]
     has_face_unlock: Literal["Yes", "No"]
-    market: Optional[str] = Field(default=None, max_length=80)
+
+
+def prediction_input_consistency_error(input_values):
+    tier = input_values["series_tier"]
+    price = float(input_values["price_usd"])
+    tier_price_range = PREDICTION_TIER_PRICE_RANGES[tier]
+    if not tier_price_range["minimum"] <= price <= tier_price_range["maximum"]:
+        return (
+            f"{tier} phone prices must be within "
+            f"${tier_price_range['minimum']:.2f}–"
+            f"${tier_price_range['maximum']:.2f}; adjust the series tier or price."
+        )
+
+    brand = input_values["brand"].strip().casefold()
+    processor = input_values["processor"].strip()
+    apple_chip = bool(
+        re.search(r"\b(?:apple\s+)?a\d{1,2}\s*(?:bionic)?\b", processor, re.I)
+        or re.search(r"\bbionic\b", processor, re.I)
+    )
+    google_tensor = bool(re.search(r"\btensor\b", processor, re.I))
+    if apple_chip and brand != "apple":
+        return "Apple A-series and Bionic processors require the Apple brand."
+    if brand == "apple" and not apple_chip:
+        return "Apple phones require an Apple A-series or Bionic processor."
+    if google_tensor and brand != "google":
+        return "Google Tensor processors require the Google brand."
+    if brand == "google" and not google_tensor:
+        return "Google phones require a Google Tensor processor."
+    return None
 
 
 class PhoneSearchInterest(BaseModel):
@@ -502,16 +661,15 @@ class PhoneSearchInterest(BaseModel):
     ram_gb: Optional[int] = None
     storage_gb: Optional[int] = None
     battery_mah: Optional[int] = None
-    display_size_inches: Optional[float] = None
     refresh_rate_hz: Optional[int] = None
-    camera_mp: Optional[int] = None
+    display_spec: Optional[str] = None
+    camera_spec: Optional[str] = None
     model: Optional[str] = None
     processor: Optional[str] = None
     operating_system: Optional[str] = None
     rating: Optional[float] = None
     specification: Optional[str] = None
     memory: Optional[str] = None
-    market: Optional[str] = None
     has_fingerprint: Optional[Literal["Yes", "No", "Not listed"]] = None
     has_face_unlock: Optional[Literal["Yes", "No", "Not listed"]] = None
 
@@ -534,14 +692,12 @@ def admin_phone_record(phone):
         "ram_gb": int(parse_ram_gb(phone["RAM"])),
         "storage_gb": int(phone["Storage_GB"]),
         "battery_mah": int(phone["Battery_mAh"]),
-        "display_size_inches": float(phone["Display_Size_Inches"]),
+        "display_spec": text_value("Display_Spec"),
         "refresh_rate_hz": int(phone["Refresh_Rate_Hz"]),
-        "camera": text_value("Camera"),
-        "camera_mp": int(phone["Main_Camera_MP"]),
+        "camera_spec": text_value("Camera_Spec"),
         "memory": text_value("Memory"),
         "has_fingerprint": text_value("Has_Fingerprint"),
         "has_face_unlock": text_value("Has_Face_Unlock"),
-        "market": text_value("Market"),
         "image_search_url": text_value("Image_Search_URL"),
         "video_search_url": text_value("Video_Search_URL"),
         "gif_search_url": text_value("GIF_Search_URL"),
@@ -559,14 +715,13 @@ def apply_admin_phone(phone, values, phone_id):
             "Model": values["model"].strip(),
             "Brand": values["brand"].strip(),
             "Series_Tier": values["series_tier"],
-            "Series_Tier_Code": SERIES_TIER_CODES[values["series_tier"]],
             "Price_USD": values["price_usd"],
             "Price": f'${values["price_usd"]:.2f}',
             "Rating": values["rating"],
             "Specification": values["specification"].strip() or (
                 f'{values["ram_gb"]} GB RAM, {values["storage_gb"]} GB storage, '
                 f'{values["battery_mah"]} mAh battery, '
-                f'{values["display_size_inches"]} inch display'
+                f'{values["display_spec"].strip()}'
             ),
             "Processor": values["processor"].strip(),
             "OperatingSystem": values["operating_system"].strip(),
@@ -575,20 +730,12 @@ def apply_admin_phone(phone, values, phone_id):
             "Internal_Storage": f'{values["storage_gb"]} GB',
             "Storage_GB": values["storage_gb"],
             "Battery_mAh": values["battery_mah"],
-            "Display_Size_Inches": values["display_size_inches"],
-            "Display_Spec": (
-                f'{values["display_size_inches"]:g} inches, '
-                f'{values["refresh_rate_hz"]} Hz display'
-            ),
+            "Display_Spec": values["display_spec"].strip(),
             "Refresh_Rate_Hz": values["refresh_rate_hz"],
-            "Camera": values["camera"].strip() or f'{values["camera_mp"]} MP',
-            "Camera_Spec": values["camera"].strip()
-            or f'{values["camera_mp"]} MP camera',
-            "Main_Camera_MP": values["camera_mp"],
+            "Camera_Spec": values["camera_spec"].strip(),
             "Memory": values["memory"].strip(),
             "Has_Fingerprint": values["has_fingerprint"].strip(),
             "Has_Face_Unlock": values["has_face_unlock"].strip(),
-            "Market": values["market"].strip(),
             "Network_Connectivity": values["specification"].strip()
             or "Not listed",
             "Image_Search_URL": values["image_search_url"].strip()
@@ -615,15 +762,14 @@ class PhoneRecommendationInput(BaseModel):
     ram_gb: Optional[int] = Field(default=None, gt=0, le=1024)
     storage_gb: Optional[int] = Field(default=None, gt=0, le=100000)
     battery_mah: Optional[int] = Field(default=None, gt=0, le=100000)
-    display_size_inches: Optional[float] = Field(default=None, gt=0, le=100)
     refresh_rate_hz: Optional[int] = Field(default=None, gt=0, le=1000)
-    camera_mp: Optional[int] = Field(default=None, gt=0, le=10000)
+    display_spec: Optional[str] = Field(default=None, max_length=1000)
+    camera_spec: Optional[str] = Field(default=None, max_length=1000)
     rating: Optional[float] = Field(default=None, ge=0, le=100)
     processor: Optional[str] = Field(default=None, max_length=120)
     operating_system: Optional[str] = Field(default=None, max_length=80)
     specification: Optional[str] = Field(default=None, max_length=1000)
     memory: Optional[str] = Field(default=None, max_length=300)
-    market: Optional[str] = Field(default=None, max_length=80)
     has_fingerprint: Optional[Literal["Yes", "No", "Not listed"]] = None
     has_face_unlock: Optional[Literal["Yes", "No", "Not listed"]] = None
     offset: int = Field(default=0, ge=0)
@@ -658,11 +804,7 @@ def get_phone_filter_options():
         ),
         "storage_gb": numeric_options("Storage_GB"),
         "battery_mah": numeric_options("Battery_mAh"),
-        "display_size_inches": numeric_options(
-            "Display_Size_Inches", integer=False
-        ),
         "refresh_rate_hz": numeric_options("Refresh_Rate_Hz"),
-        "camera_mp": numeric_options("Main_Camera_MP"),
         "models": text_options("Model"),
         "brands": text_options("Brand"),
         "series_tiers": text_options("Series_Tier"),
@@ -673,7 +815,6 @@ def get_phone_filter_options():
         "camera_specs": text_options("Camera_Spec"),
         "network_connectivities": text_options("Network_Connectivity"),
         "memories": text_options("Memory"),
-        "markets": text_options("Market"),
         "ratings": numeric_options("Rating", integer=False, positive_only=False),
         "has_fingerprint": sorted(
             available_phones["Has_Fingerprint"].dropna().astype(str).unique()
@@ -681,10 +822,12 @@ def get_phone_filter_options():
         "has_face_unlock": sorted(
             available_phones["Has_Face_Unlock"].dropna().astype(str).unique()
         ),
-        "cameras": text_options("Camera"),
+        "cameras": text_options("Camera_Spec"),
         "prices": numeric_options("_price_usd", integer=False),
         "min_price": float(available_phones["_price_usd"].min()),
         "max_price": float(available_phones["_price_usd"].max()),
+        "prediction_input_ranges": PREDICTION_INPUT_RANGES,
+        "prediction_tier_price_ranges": PREDICTION_TIER_PRICE_RANGES,
         "inr_to_usd_rate": INR_TO_USD_RATE,
         "exchange_rate_date": EXCHANGE_RATE_DATE,
     }
@@ -697,16 +840,15 @@ def search_phones(
     ram_gb: Optional[int] = None,
     storage_gb: Optional[int] = None,
     battery_mah: Optional[int] = None,
-    display_size_inches: Optional[float] = None,
     refresh_rate_hz: Optional[int] = None,
-    camera_mp: Optional[int] = None,
+    display_spec: Optional[str] = None,
+    camera_spec: Optional[str] = None,
     rating: Optional[float] = None,
     model: Optional[str] = None,
     processor: Optional[str] = None,
     operating_system: Optional[str] = None,
     specification: Optional[str] = None,
     memory: Optional[str] = None,
-    market: Optional[str] = None,
     has_fingerprint: Optional[Literal["Yes", "No", "Not listed"]] = None,
     has_face_unlock: Optional[Literal["Yes", "No", "Not listed"]] = None,
     sort: Literal["model", "price_asc", "price_desc"] = "model",
@@ -721,16 +863,15 @@ def search_phones(
             "ram_gb": ram_gb,
             "storage_gb": storage_gb,
             "battery_mah": battery_mah,
-            "display_size_inches": display_size_inches,
             "refresh_rate_hz": refresh_rate_hz,
-            "camera_mp": camera_mp,
+            "display_spec": display_spec,
+            "camera_spec": camera_spec,
             "rating": rating,
             "model": model,
             "processor": processor,
             "operating_system": operating_system,
             "specification": specification,
             "memory": memory,
-            "market": market,
             "has_fingerprint": has_fingerprint,
             "has_face_unlock": has_face_unlock,
         }.items()
@@ -778,20 +919,14 @@ def phone_public_record(phone):
         "battery_mah": int(phone["Battery_mAh"])
         if pd.notna(phone["Battery_mAh"])
         else None,
-        "display_size_inches": float(phone["Display_Size_Inches"])
-        if pd.notna(phone["Display_Size_Inches"])
-        else None,
+        "display_spec": phone["Display_Spec"],
         "refresh_rate_hz": int(phone["Refresh_Rate_Hz"])
         if pd.notna(phone["Refresh_Rate_Hz"])
         else None,
-        "camera_mp": int(phone["Main_Camera_MP"])
-        if pd.notna(phone["Main_Camera_MP"])
-        else None,
-        "camera": phone["Camera"],
+        "camera_spec": phone["Camera_Spec"],
         "memory": phone["Memory"],
         "operating_system": phone["OperatingSystem"],
         "specification": phone["Specification"],
-        "market": phone["Market"],
         "has_fingerprint": phone["Has_Fingerprint"],
         "has_face_unlock": phone["Has_Face_Unlock"],
         "image_search_url": phone["Image_Search_URL"],
@@ -807,9 +942,7 @@ def rank_phone_matches(preferences, sort="model"):
         "ram_gb": "RAM",
         "storage_gb": "Storage_GB",
         "battery_mah": "Battery_mAh",
-        "display_size_inches": "Display_Size_Inches",
         "refresh_rate_hz": "Refresh_Rate_Hz",
-        "camera_mp": "Main_Camera_MP",
         "rating": "Rating",
     }
     text_columns = {
@@ -818,7 +951,8 @@ def rank_phone_matches(preferences, sort="model"):
         "operating_system": "OperatingSystem",
         "specification": "Specification",
         "memory": "Memory",
-        "market": "Market",
+        "display_spec": "Display_Spec",
+        "camera_spec": "Camera_Spec",
     }
     sensor_columns = {
         "has_fingerprint": "Has_Fingerprint",
@@ -957,30 +1091,26 @@ def recommend_phones(preferences: PhoneRecommendationInput):
                 input_data.loc[
                     :, column
                 ] = 1 if selected_value == "Yes" else 0
-        probabilities = model.predict_proba(input_data)[0]
+        (
+            prediction,
+            confidence,
+            probabilities,
+        ) = recommendation_decision(input_data)
         recommended_probability = float(
             probabilities[list(model.classes_).index("Recommended")] * 100
         )
-        prediction = str(model.classes_[int(probabilities.argmax())])
         match_score = calculate_preference_match(phone, preference_values)
-        recommended = prediction == "Recommended" and (
-            not preference_values or match_score >= 50
-        )
-        recommendation_reason = explain_recommendation(
-            phone, preference_values, recommended
-        )
-        recommendation_score = round(
-            match_score * 0.35 + recommended_probability * 0.65, 1
-        )
+        recommended = prediction == "Recommended"
+        recommendation_score = round(recommended_probability, 1)
         scored_items.append(
             {
                 **phone_public_record(phone),
                 "recommended": recommended,
-                "recommendation_reason": recommendation_reason,
                 "recommendation_score": recommendation_score,
                 "match_score": match_score,
                 "predicted_label": prediction,
-                "confidence": round(float(probabilities.max() * 100), 2),
+                "random_forest_prediction": prediction,
+                "confidence": round(confidence, 2),
                 "recommendation_probability": round(recommended_probability, 2),
             }
         )
@@ -1016,119 +1146,35 @@ def recommend_phone(phone_id: int, preferences: PhoneRecommendationInput):
         for key, value in preferences.model_dump().items()
         if key not in {"offset", "limit"} and value is not None
     }
-    probabilities = model.predict_proba(build_model_features(phone))[0]
+    (
+        prediction,
+        confidence,
+        probabilities,
+    ) = recommendation_decision(build_model_features(phone))
     recommended_probability = float(
         probabilities[list(model.classes_).index("Recommended")] * 100
     )
-    prediction = str(model.classes_[int(probabilities.argmax())])
     match_score = calculate_preference_match(phone, preference_values)
-    recommended = prediction == "Recommended" and (
-        not preference_values or match_score >= 50
-    )
+    recommended = prediction == "Recommended"
     return {
         **phone_public_record(phone),
         "recommended": recommended,
         "label": "Recommended" if recommended else "Not Recommended",
-        "recommendation_reason": explain_recommendation(
-            phone, preference_values, recommended
-        ),
-        "recommendation_score": round(
-            match_score * 0.35 + recommended_probability * 0.65, 1
-        ),
+        "recommendation_score": round(recommended_probability, 1),
         "match_score": match_score,
         "predicted_label": prediction,
-        "confidence": round(float(probabilities.max() * 100), 2),
+        "random_forest_prediction": prediction,
+        "confidence": round(confidence, 2),
         "recommendation_probability": round(recommended_probability, 2),
     }
 
 
-def new_phone_similarity_scores(candidate):
-    numeric_columns = {
-        "Series_Tier_Code",
-        "Price_USD",
-        "Rating",
-        "RAM_GB",
-        "Storage_GB",
-        "Battery_mAh",
-        "Display_Size_Inches",
-        "Refresh_Rate_Hz",
-        "Main_Camera_MP",
-        "Has_Fingerprint",
-        "Has_Face_Unlock",
-    }
-    catalog_features = df.loc[:, MODEL_FEATURE_COLUMNS].copy()
-    for column in ("Has_Fingerprint", "Has_Face_Unlock"):
-        catalog_features[column] = catalog_features[column].map(
-            {"Yes": 1, "No": 0}
-        )
-    numeric_ranges = {
-        column: pd.to_numeric(catalog_features[column], errors="coerce")
-        for column in numeric_columns
-    }
-    feature_ranges = {
-        column: float(values.max() - values.min())
-        for column, values in numeric_ranges.items()
-    }
-    similarities = []
-    model_name_similarities = []
-    for _, phone in catalog_features.iterrows():
-        candidate_model = str(candidate["Model"]).strip().casefold()
-        phone_model = str(phone["Model"]).strip().casefold()
-        model_name_similarity = SequenceMatcher(
-            None, candidate_model, phone_model
-        ).ratio()
-        attribute_scores = []
-        for column in MODEL_FEATURE_COLUMNS:
-            if column == "Model":
-                continue
-            candidate_value = candidate[column]
-            if candidate_value is None or pd.isna(candidate_value):
-                continue
-            phone_value = phone[column]
-            if column in numeric_columns:
-                feature_range = feature_ranges[column]
-                numeric_phone_value = pd.to_numeric(
-                    pd.Series([phone_value]), errors="coerce"
-                ).iloc[0]
-                if pd.isna(numeric_phone_value):
-                    score = 0.5
-                else:
-                    difference = abs(float(candidate_value) - float(numeric_phone_value))
-                    score = (
-                        1.0
-                        if feature_range == 0 and difference == 0
-                        else 0.0
-                        if feature_range == 0
-                        else max(0.0, 1.0 - difference / feature_range)
-                    )
-            else:
-                candidate_text = str(candidate_value).strip().casefold()
-                phone_text = str(phone_value).strip().casefold()
-                score = SequenceMatcher(
-                    None, candidate_text, phone_text
-                ).ratio()
-            attribute_scores.append(score)
-        attribute_similarity = (
-            sum(attribute_scores) / len(attribute_scores)
-            if attribute_scores
-            else 0.5
-        )
-        similarities.append(
-            round((model_name_similarity * 0.6 + attribute_similarity * 0.4) * 100, 2)
-        )
-        model_name_similarities.append(round(model_name_similarity * 100, 2))
-    return similarities, model_name_similarities
-
-
 @app.post("/phones/predict-new")
 def predict_new_phone(phone_input: NewPhonePredictionInput):
-    if len(df) < 11:
-        raise HTTPException(
-            status_code=503,
-            detail="At least 11 catalog phones are required for similarity voting.",
-        )
-
     input_values = phone_input.model_dump()
+    consistency_error = prediction_input_consistency_error(input_values)
+    if consistency_error:
+        raise HTTPException(status_code=422, detail=consistency_error)
     required_text_fields = (
         "model",
         "processor",
@@ -1144,149 +1190,72 @@ def predict_new_phone(phone_input: NewPhonePredictionInput):
         "Model": input_values["model"].strip(),
         "Brand": input_values["brand"].strip(),
         "Series_Tier": input_values["series_tier"],
-        "Series_Tier_Code": SERIES_TIER_CODES[input_values["series_tier"]],
         "Price_USD": input_values["price_usd"],
-        "Rating": input_values["rating"],
         "Processor": input_values["processor"].strip(),
         "RAM_GB": input_values["ram_gb"],
         "Storage_GB": input_values["storage_gb"],
         "Battery_mAh": input_values["battery_mah"],
-        "Display_Spec": input_values["display_spec"],
-        "Display_Size_Inches": input_values["display_size_inches"],
+        "Display_Spec": input_values["display_spec"].strip(),
         "Refresh_Rate_Hz": input_values["refresh_rate_hz"],
-        "Camera_Spec": input_values["camera_spec"],
-        "Main_Camera_MP": input_values["main_camera_mp"],
+        "Camera_Spec": input_values["camera_spec"].strip(),
         "OperatingSystem": input_values["operating_system"].strip(),
         "Network_Connectivity": input_values["network_connectivity"].strip(),
         "Has_Fingerprint": 1 if input_values["has_fingerprint"] == "Yes" else 0,
         "Has_Face_Unlock": 1 if input_values["has_face_unlock"] == "Yes" else 0,
-        "Market": input_values["market"],
     }
     candidate_frame = pd.DataFrame([candidate])
-    probabilities = model.predict_proba(build_model_features(candidate_frame))[0]
-    random_forest_prediction = str(model.classes_[int(probabilities.argmax())])
-    random_forest_confidence = round(float(probabilities.max() * 100), 2)
-
-    similarity_scores, model_name_similarity_scores = new_phone_similarity_scores(
-        candidate
-    )
-    nearest_indices = sorted(
-        range(len(similarity_scores)),
-        key=lambda index: (-similarity_scores[index], int(df.iloc[index][ID_COLUMN])),
-    )[:11]
-    neighbors = []
-    for index in nearest_indices:
-        source_phone = df.iloc[index]
-        recommendation = (
-            "Recommended"
-            if int(source_phone[SOURCE_LABEL_COLUMN]) == 1
-            else "Not Recommended"
+    candidate_features = build_model_features(candidate_frame)
+    (
+        prediction,
+        confidence,
+        probabilities,
+    ) = recommendation_decision(candidate_features)
+    recommended_class_index = list(model.classes_).index("Recommended")
+    factors = []
+    for feature in MODEL_FEATURE_COLUMNS:
+        baseline_value = explanation_baselines[feature]
+        baseline_features = candidate_features.assign(
+            **{feature: baseline_value}
         )
-        neighbors.append(
+        baseline_probability = float(
+            model.predict_proba(baseline_features)[0][recommended_class_index]
+        )
+        impact = (
+            float(probabilities[recommended_class_index]) - baseline_probability
+        ) * 100
+        value = candidate_features.iloc[0][feature]
+        label_association = training_label_association(feature, value)
+        factors.append(
             {
-                **phone_public_record(df.iloc[index]),
-                "similarity_score": similarity_scores[index],
-                "model_name_similarity_score": model_name_similarity_scores[index],
-                "recommendation_label": recommendation,
+                "feature": feature,
+                "value": format_explanation_value(value),
+                "baseline_value": format_explanation_value(baseline_value),
+                "importance_percentage": model_feature_importance_by_name[
+                    feature
+                ],
+                "impact_percentage_points": round(impact, 2),
+                "training_label_recommendation_rate": label_association[
+                    "recommendation_rate"
+                ],
+                "training_label_phone_count": label_association["phone_count"],
+                "training_label_scope": label_association["scope"],
             }
         )
-
-    recommended_votes = sum(
-        neighbor["recommendation_label"] == "Recommended"
-        for neighbor in neighbors
-    )
-    not_recommended_votes = len(neighbors) - recommended_votes
-    prediction = (
-        "Recommended"
-        if recommended_votes > not_recommended_votes
-        else "Not Recommended"
+    factors.sort(
+        key=lambda factor: abs(factor["impact_percentage_points"]),
+        reverse=True,
     )
     return {
         "recommendation": prediction,
         "recommended": prediction == "Recommended",
-        "recommendation_reason": (
-            f"{recommended_votes} of the 11 most similar catalog phones are "
-            f"labeled Recommended; {not_recommended_votes} are labeled "
-            "Not Recommended."
-        ),
-        "neighbors_used": len(neighbors),
-        "vote_counts": {
-            "Recommended": recommended_votes,
-            "Not Recommended": not_recommended_votes,
+        "confidence": round(confidence, 2),
+        "random_forest_prediction": prediction,
+        "class_probabilities": {
+            str(label): round(float(probability) * 100, 2)
+            for label, probability in zip(model.classes_, probabilities)
         },
-        "random_forest_prediction": random_forest_prediction,
-        "random_forest_confidence": random_forest_confidence,
-        "neighbors": neighbors,
+        "explanation_factors": factors,
     }
-
-
-def explain_recommendation(phone, preferences, recommended):
-    reference = df
-
-    def percentile(column, value, parser=None):
-        values = (
-            reference[column].map(parser)
-            if parser is not None
-            else pd.to_numeric(reference[column], errors="coerce")
-        ).dropna()
-        if values.empty or pd.isna(value):
-            return 0.5
-        return float((values <= value).mean())
-
-    price = float(phone["_price_usd"])
-    ram = parse_ram_gb(phone["RAM"])
-    storage = pd.to_numeric(phone["Storage_GB"], errors="coerce")
-    battery = pd.to_numeric(phone["Battery_mAh"], errors="coerce")
-    rating = pd.to_numeric(phone["Rating"], errors="coerce")
-    display = pd.to_numeric(phone["Display_Size_Inches"], errors="coerce")
-    price_rank = percentile("_price_usd", price)
-    ram_rank = percentile("RAM", ram, parse_ram_gb)
-    storage_rank = percentile("Storage_GB", storage)
-    battery_rank = percentile("Battery_mAh", battery)
-    rating_rank = percentile("Rating", rating)
-
-    budget = preferences.get("max_price")
-    over_budget = budget is not None and price > float(budget)
-    low_hardware = []
-    high_hardware = []
-    for rank, label in (
-        (ram_rank, "RAM"),
-        (storage_rank, "storage"),
-        (battery_rank, "battery capacity"),
-        (rating_rank, "rating"),
-    ):
-        if rank <= 0.25:
-            low_hardware.append(label)
-        elif rank >= 0.75:
-            high_hardware.append(label)
-
-    if recommended:
-        reasons = []
-        if budget is not None and not over_budget:
-            reasons.append(f"its ${price:,.2f} price is within your ${float(budget):,.2f} budget")
-        reasons.extend(f"high {label}" for label in high_hardware[:2])
-        if pd.notna(display) and 6.0 <= float(display) <= 6.9:
-            reasons.append(f"an optimal {float(display):g}-inch display size")
-        if not reasons:
-            reasons.append(
-                "its balanced price, rating, and hardware value compared with the training catalog"
-            )
-        return "Recommended due to " + " and ".join(reasons) + "."
-
-    if over_budget and price_rank >= 0.75 and low_hardware:
-        hardware = " and ".join(f"low {label}" for label in low_hardware[:2])
-        return f"Not Recommended due to high price relative to {hardware}."
-    reasons = []
-    if over_budget:
-        reasons.append(f"its ${price:,.2f} price exceeds your ${float(budget):,.2f} budget")
-    reasons.extend(f"low {label}" for label in low_hardware[:2])
-    if not reasons and price_rank >= 0.75:
-        reasons.append("its high price relative to its rating and hardware")
-    if not reasons:
-        reasons.append(
-            "its overall price, rating, and hardware profile falls below the training-catalog value threshold"
-        )
-    return "Not Recommended due to " + " and ".join(reasons) + "."
 
 
 def calculate_preference_match(phone, preferences):
@@ -1294,9 +1263,7 @@ def calculate_preference_match(phone, preferences):
         "ram_gb": "RAM",
         "storage_gb": "Storage_GB",
         "battery_mah": "Battery_mAh",
-        "display_size_inches": "Display_Size_Inches",
         "refresh_rate_hz": "Refresh_Rate_Hz",
-        "camera_mp": "Main_Camera_MP",
         "rating": "Rating",
         "max_price": "_price_usd",
     }
@@ -1306,7 +1273,8 @@ def calculate_preference_match(phone, preferences):
         "operating_system": "OperatingSystem",
         "specification": "Specification",
         "memory": "Memory",
-        "market": "Market",
+        "display_spec": "Display_Spec",
+        "camera_spec": "Camera_Spec",
     }
     scores = []
     for preference, column in numeric_preferences.items():
@@ -1359,68 +1327,6 @@ def calculate_preference_match(phone, preferences):
                 else 0.0
             )
     return round(sum(scores) / len(scores) * 100, 1) if scores else 100.0
-
-
-def filter_phones(
-    min_price, max_price, ram_gb, storage_gb, battery_mah,
-    display_size_inches, refresh_rate_hz, camera_mp, model, processor,
-    operating_system, sort="model",
-):
-    matches = df
-    if min_price is not None:
-        matches = matches[matches["_price_usd"] >= min_price]
-    if max_price is not None:
-        matches = matches[matches["_price_usd"] <= max_price]
-    if ram_gb is not None:
-        matches = matches[
-            matches["RAM"].map(parse_ram_gb).eq(ram_gb)
-        ]
-    for column, value in (
-        ("Storage_GB", storage_gb),
-        ("Battery_mAh", battery_mah),
-        ("Display_Size_Inches", display_size_inches),
-        ("Refresh_Rate_Hz", refresh_rate_hz),
-        ("Main_Camera_MP", camera_mp),
-    ):
-        if value is not None:
-            matches = matches[pd.to_numeric(matches[column], errors="coerce") == value]
-    for column, value in (
-        ("Model", model),
-        ("Processor", processor),
-        ("OperatingSystem", operating_system),
-    ):
-        if value:
-            matches = matches[
-                matches[column].astype(str).map(
-                    lambda candidate: fuzzy_text_match(candidate, value)
-                )
-            ]
-
-    if sort == "price_asc":
-        return matches.sort_values(
-            ["_price_usd", "Model"],
-            ascending=[True, True],
-            key=lambda values: values.astype(str).str.casefold()
-            if values.name == "Model"
-            else values,
-            kind="stable",
-        )
-    if sort == "price_desc":
-        return matches.sort_values(
-            ["_price_usd", "Model"],
-            ascending=[False, True],
-            key=lambda values: values.astype(str).str.casefold()
-            if values.name == "Model"
-            else values,
-            kind="stable",
-        )
-    return matches.sort_values(
-        "Model",
-        key=lambda values: values.astype(str).str.casefold(),
-        kind="stable",
-    )
-
-
 def fuzzy_text_match(candidate, query):
     normalized_candidate = unicodedata.normalize("NFKD", str(candidate)).encode(
         "ascii", "ignore"
@@ -1465,9 +1371,9 @@ def build_phone_pdf(phones):
         "RAM",
         "Storage_GB",
         "Battery_mAh",
-        "Display_Size_Inches",
+        "Display_Spec",
         "Refresh_Rate_Hz",
-        "Main_Camera_MP",
+        "Camera_Spec",
     }
     internal_columns = {
         LABEL_COLUMN,
@@ -1500,7 +1406,7 @@ def build_phone_pdf(phones):
                 "Hardware"
                 if column in hardware_columns
                 else "Catalog details"
-                if column in {"Phone_ID", "Rating", "Market"}
+                if column in {"Phone_ID", "Rating"}
                 else "Features and media"
             )
             wrapped_value = textwrap.wrap(
@@ -1621,16 +1527,15 @@ def export_phone_pdf(
     ram_gb: Optional[int] = None,
     storage_gb: Optional[int] = None,
     battery_mah: Optional[int] = None,
-    display_size_inches: Optional[float] = None,
     refresh_rate_hz: Optional[int] = None,
-    camera_mp: Optional[int] = None,
+    display_spec: Optional[str] = None,
+    camera_spec: Optional[str] = None,
     model: Optional[str] = None,
     processor: Optional[str] = None,
     operating_system: Optional[str] = None,
     rating: Optional[float] = None,
     specification: Optional[str] = None,
     memory: Optional[str] = None,
-    market: Optional[str] = None,
     has_fingerprint: Optional[Literal["Yes", "No", "Not listed"]] = None,
     has_face_unlock: Optional[Literal["Yes", "No", "Not listed"]] = None,
     sort: Literal["model", "price_asc", "price_desc"] = "model",
@@ -1644,16 +1549,15 @@ def export_phone_pdf(
                 "ram_gb": ram_gb,
                 "storage_gb": storage_gb,
                 "battery_mah": battery_mah,
-                "display_size_inches": display_size_inches,
                 "refresh_rate_hz": refresh_rate_hz,
-                "camera_mp": camera_mp,
+                "display_spec": display_spec,
+                "camera_spec": camera_spec,
                 "model": model,
                 "processor": processor,
                 "operating_system": operating_system,
                 "rating": rating,
                 "specification": specification,
                 "memory": memory,
-                "market": market,
                 "has_fingerprint": has_fingerprint,
                 "has_face_unlock": has_face_unlock,
             }.items()
@@ -1819,11 +1723,15 @@ def get_admin_phone(phone_id: int, _: None = Depends(require_admin)):
 
 
 def ensure_catalog_model_is_independent(model_name, excluded_phone_id=None):
-    normalized_name = normalized_model_name(model_name)
+    normalized_name = normalized_model_group(model_name)
     existing = df
+
     if excluded_phone_id is not None:
-        existing = existing[existing["Phone_ID"].astype(str) != str(excluded_phone_id)]
-    if normalized_name in set(existing["Model"].map(normalized_model_name)):
+        existing = existing[
+            existing["Phone_ID"].astype(str) != str(excluded_phone_id)
+        ]
+
+    if normalized_name in set(existing["Model"].map(normalized_model_group)):
         raise HTTPException(
             status_code=409,
             detail="A phone with this model name already exists in the catalog.",
@@ -1836,16 +1744,22 @@ def create_admin_phone(
     _: None = Depends(require_admin),
 ):
     ensure_catalog_model_is_independent(data.model)
+
     phone_id = int(pd.to_numeric(df["Phone_ID"], errors="coerce").max()) + 1
     row = {column: "" for column in df.columns if not column.startswith("_")}
     row = apply_admin_phone(row, data.model_dump(), phone_id)
-    row[LABEL_COLUMN] = recommendation_labels(
-        training_df, pd.DataFrame([row])
+
+    row[LABEL_COLUMN] = recommendation_decision(
+        build_model_features(pd.DataFrame([row]))
     )[0]
     row[SOURCE_LABEL_COLUMN] = int(row[LABEL_COLUMN] == "Recommended")
+
     updated_df = pd.concat([df, pd.DataFrame([row])], ignore_index=True)
     save_admin_dataset(updated_df)
-    return admin_phone_record(df[df["Phone_ID"].astype(str) == str(phone_id)].iloc[0])
+
+    return admin_phone_record(
+        df[df["Phone_ID"].astype(str) == str(phone_id)].iloc[0]
+    )
 
 
 @app.put("/admin/phones/{phone_id}")
@@ -1857,27 +1771,39 @@ def update_admin_phone(
     matches = df.index[df["Phone_ID"].astype(str) == str(phone_id)]
     if len(matches) == 0:
         raise HTTPException(status_code=404, detail="Phone not found.")
+
     updated_df = df.copy()
     index = matches[0]
-    original = updated_df.loc[index].drop(labels=["_price_inr", "_price_usd"], errors="ignore").to_dict()
+
+    original = updated_df.loc[index].drop(
+        labels=["_price_inr", "_price_usd"],
+        errors="ignore"
+    ).to_dict()
+
     values = data.model_dump()
     ensure_catalog_model_is_independent(data.model, phone_id)
+
     updated_row = apply_admin_phone(original, values, phone_id)
-    updated_row[LABEL_COLUMN] = recommendation_labels(
-        training_df, pd.DataFrame([updated_row])
+
+    updated_row[LABEL_COLUMN] = recommendation_decision(
+        build_model_features(pd.DataFrame([updated_row]))
     )[0]
+
     updated_row[SOURCE_LABEL_COLUMN] = int(
         updated_row[LABEL_COLUMN] == "Recommended"
     )
+
     for column in ("_price_inr", "_price_usd"):
         if column in updated_df.columns:
             updated_row[column] = updated_df.at[index, column]
+
     updated_df = pd.concat(
         [
             updated_df.drop(index=index),
             pd.DataFrame([updated_row], index=[index]),
         ]
     ).sort_index()
+
     save_admin_dataset(updated_df)
     return admin_phone_record(df.loc[index])
 
@@ -1885,12 +1811,12 @@ def update_admin_phone(
 @app.delete("/admin/phones/{phone_id}")
 def delete_admin_phone(phone_id: int, _: None = Depends(require_admin)):
     updated_df = df[df["Phone_ID"].astype(str) != str(phone_id)].copy()
+
     if len(updated_df) == len(df):
         raise HTTPException(status_code=404, detail="Phone not found.")
+
     save_admin_dataset(updated_df.reset_index(drop=True))
     return {"deleted": phone_id}
-
-
 @app.get("/")
 def home():
-  return {"message": "Smartphone AI API is running successfully!"}
+    return {"message": "Smartphone AI API is running successfully!"}

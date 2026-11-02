@@ -14,14 +14,12 @@ const emptyPhone = {
   ram_gb: "",
   storage_gb: "",
   battery_mah: "",
-  display_size_inches: "",
+  display_spec: "",
   refresh_rate_hz: "",
-  camera: "",
-  camera_mp: "",
+  camera_spec: "",
   memory: "",
   has_fingerprint: "Not listed",
   has_face_unlock: "Not listed",
-  market: "US",
   image_search_url: "",
   video_search_url: "",
   gif_search_url: "",
@@ -39,12 +37,10 @@ const fields = [
   ["ram_gb", "ram", "number", true],
   ["storage_gb", "storage", "number", true],
   ["battery_mah", "battery", "number", true],
-  ["display_size_inches", "displaySize", "number", true],
+  ["display_spec", "displaySpec", "text", true],
   ["refresh_rate_hz", "refreshRate", "number", true],
-  ["camera", "cameraDetails", "text", false],
-  ["camera_mp", "camera", "number", true],
+  ["camera_spec", "cameraDetails", "text", true],
   ["memory", "memory", "text", false],
-  ["market", "market", "text", false],
   ["image_search_url", "imageUrl", "text", false],
   ["video_search_url", "videoUrl", "text", false],
   ["gif_search_url", "gifUrl", "text", false],
@@ -61,12 +57,10 @@ const datasetOptionsByField = {
   ram_gb: "ram_gb",
   storage_gb: "storage_gb",
   battery_mah: "battery_mah",
-  display_size_inches: "display_size_inches",
+  display_spec: "display_specs",
   refresh_rate_hz: "refresh_rate_hz",
-  camera: "cameras",
-  camera_mp: "camera_mp",
+  camera_spec: "camera_specs",
   memory: "memories",
-  market: "markets",
 };
 
 const adminTranslations = {
@@ -109,16 +103,14 @@ const adminTranslations = {
     ram: "RAM (GB)",
     storage: "Storage (GB)",
     battery: "Battery (mAh)",
-    displaySize: "Display size (inches)",
+    displaySpec: "Display specification",
     refreshRate: "Refresh rate (Hz)",
-    camera: "Main camera (MP)",
     specification: "Network and features",
     cameraDetails: "Camera description",
     memory: "Memory / card support",
     hasFingerprint: "Fingerprint sensor",
     hasFaceUnlock: "Face unlock",
     notListed: "Not listed",
-    market: "Market",
     imageUrl: "Image search URL",
     videoUrl: "Video search URL",
     gifUrl: "GIF search URL",
@@ -179,16 +171,14 @@ const adminTranslations = {
     ram: "RAM (GB)",
     storage: "ማከማቻ (GB)",
     battery: "ባትሪ (mAh)",
-    displaySize: "የስክሪን መጠን (ኢንች)",
+    displaySpec: "የስክሪን መግለጫ",
     refreshRate: "የስክሪን ፍጥነት (Hz)",
-    camera: "ዋና ካሜራ (MP)",
     specification: "ኔትወርክና ተጨማሪ መረጃ",
     cameraDetails: "የካሜራ መግለጫ",
     memory: "ማህደር / የማስታወሻ ካርድ",
     hasFingerprint: "የጣት አሻራ ማንበቢያ",
     hasFaceUnlock: "በፊት መክፈቻ",
     notListed: "በዳታው ውስጥ የለም",
-    market: "ገበያ",
     imageUrl: "የምስል ፍለጋ URL",
     videoUrl: "የቪዲዮ ፍለጋ URL",
     gifUrl: "የGIF ፍለጋ URL",
@@ -403,9 +393,7 @@ function AdminPanel({
       ram_gb: Number(form.ram_gb),
       storage_gb: Number(form.storage_gb),
       battery_mah: Number(form.battery_mah),
-      display_size_inches: Number(form.display_size_inches),
       refresh_rate_hz: Number(form.refresh_rate_hz),
-      camera_mp: Number(form.camera_mp),
     };
     try {
       const response = selectedPhoneId
@@ -634,7 +622,7 @@ function AdminPanel({
                           type={type}
                           min={name === "rating" ? "0" : undefined}
                           max={name === "rating" ? "100" : undefined}
-                          step={name === "display_size_inches" || name === "price_usd" || name === "rating" ? "0.01" : "1"}
+                          step={name === "price_usd" || name === "rating" ? "0.01" : "1"}
                           list={
                             (options[datasetOptionsByField[name]] || []).length
                               ? `admin-${name}-options`

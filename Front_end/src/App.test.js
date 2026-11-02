@@ -9,15 +9,6 @@ let mockCatalogMaxPrice;
 beforeEach(() => {
   mockCatalogMaxPrice = 1943.4;
   axios.get.mockImplementation((url) => {
-    if (url.endsWith("/model/metrics")) {
-      return Promise.resolve({ data: {
-        test_rows: 600,
-        accuracy: 0.9967,
-        precision: 0.9942,
-        recall: 0.9942,
-        f1: 0.9942,
-      } });
-    }
     if (url.endsWith("/admin/status")) {
       return Promise.resolve({ data: { configured: false } });
     }
@@ -26,9 +17,7 @@ beforeEach(() => {
           ram_gb: [8],
           storage_gb: [128],
           battery_mah: [5000],
-          display_size_inches: [6.7],
           refresh_rate_hz: [120],
-          camera_mp: [50],
           models: ["Nothing Phone 2a"],
           brands: ["Nothing"],
           series_tiers: ["Budget", "Mid-Range", "Flagship"],
@@ -39,13 +28,24 @@ beforeEach(() => {
           camera_specs: ["50 MP + 50 MP Dual Rear & 32 MP Front Camera"],
           network_connectivities: ["Dual Sim, 3G, 4G, 5G, VoLTE, Wi-Fi"],
           memories: ["Memory Card supported"],
-          markets: ["US"],
           ratings: [73],
           has_fingerprint: ["Not listed", "Yes", "No"],
           has_face_unlock: ["Not listed", "Yes", "No"],
           prices: [252.3],
           min_price: 6.83,
           max_price: mockCatalogMaxPrice,
+          prediction_input_ranges: {
+            price_usd: { minimum: 60, maximum: 1500 },
+            ram_gb: { minimum: 2, maximum: 24 },
+            storage_gb: { minimum: 32, maximum: 1024 },
+            battery_mah: { minimum: 4000, maximum: 6000 },
+            refresh_rate_hz: { minimum: 60, maximum: 165 },
+          },
+          prediction_tier_price_ranges: {
+            Budget: { minimum: 60, maximum: 175 },
+            "Mid-Range": { minimum: 180, maximum: 600 },
+            Flagship: { minimum: 650, maximum: 1500 },
+          },
           inr_to_usd_rate: 0.010513,
           exchange_rate_date: "2026-10-27",
       } });
@@ -83,11 +83,10 @@ beforeEach(() => {
             battery_mah: 5000,
             storage: "Unknown",
             storage_gb: 128,
-            display_size_inches: 6.7,
             refresh_rate_hz: 120,
-            camera_mp: 50,
+            display_spec: "6.7 inches, 1084 x 2412 px, 120 Hz Display",
+            camera_spec: "50 MP + 50 MP Dual Rear & 32 MP Front Camera",
             processor: "Dimensity 7200 Pro",
-            camera: "50 MP",
             specification: "5G, Wi-Fi",
             memory: "Memory Card supported",
             has_fingerprint: "Not listed",
@@ -96,7 +95,6 @@ beforeEach(() => {
             series_tier: "Budget",
             exact_match: true,
             match_score: 100,
-            market: "US",
             image_search_url: "https://www.google.com/search?tbm=isch&q=Nothing+Phone+2a+8GB+RAM+128GB+storage",
             video_search_url: "https://www.youtube.com/results?search_query=Nothing+Phone+2a+8GB+RAM+128GB+storage",
             gif_search_url: "https://tenor.com/search/Nothing%20Phone%202a%208GB%20RAM%20128GB%20storage-gifs",
@@ -105,14 +103,13 @@ beforeEach(() => {
     } });
   });
 
-  axios.post.mockImplementation((url) => Promise.resolve({
+  axios.post.mockImplementation((url, payload) => Promise.resolve({
     data: url.endsWith("/recommendation")
       ? {
           phone_id: 2,
           model: "Nothing Phone 2a",
           recommended: true,
           label: "Recommended",
-          recommendation_reason: "Recommended due to high battery capacity and an optimal 6.7-inch display size.",
           recommendation_score: 88,
           match_score: 90,
           confidence: 92,
@@ -127,11 +124,10 @@ beforeEach(() => {
               ram_gb: 8,
               storage_gb: 128,
               battery_mah: 5000,
-              display_size_inches: 6.7,
               refresh_rate_hz: 120,
-              camera_mp: 50,
+              display_spec: "6.7 inches, 1084 x 2412 px, 120 Hz Display",
+              camera_spec: "50 MP + 50 MP Dual Rear & 32 MP Front Camera",
               processor: "Dimensity 7200 Pro",
-              camera: "50 MP",
               operating_system: "Android v14",
               recommendation_score: 88,
               match_score: 90,
@@ -143,23 +139,21 @@ beforeEach(() => {
           }
       : url.endsWith("/phones/predict-new")
         ? {
-            recommendation: "Recommended",
-            recommended: true,
-            recommendation_reason: "8 of the 11 most similar catalog phones are labeled Recommended.",
-            neighbors_used: 11,
-            vote_counts: { Recommended: 8, "Not Recommended": 3 },
-            random_forest_prediction: "Recommended",
-            random_forest_confidence: 92.5,
-            neighbors: Array.from({ length: 11 }, (_, index) => ({
-              phone_id: index + 1,
-              model: `Similar Phone ${index + 1}`,
-              price_usd: 250 + index,
-              ram_gb: 8,
-              storage_gb: 128,
-              similarity_score: 95 - index,
-              model_name_similarity_score: 80 - index,
-              recommendation_label: index < 8 ? "Recommended" : "Not Recommended",
-            })),
+            recommendation: "Not Recommended",
+            recommended: false,
+            confidence: 55,
+            random_forest_prediction: "Not Recommended",
+            class_probabilities: { Recommended: 45, "Not Recommended": 55 },
+            explanation_factors: [{
+              feature: "Price_USD",
+              value: "299",
+              baseline_value: "250",
+              importance_percentage: 6.5,
+              impact_percentage_points: -4.5,
+              training_label_recommendation_rate: null,
+              training_label_phone_count: 0,
+              training_label_scope: "exact_value",
+            }],
           }
       : url.endsWith("/admin/login")
       ? { access_token: "admin-session-token" }
@@ -220,7 +214,7 @@ test("welcome opens either the phone finder or the new-phone prediction page", a
   expect(await screen.findByRole("heading", { name: "Find the phone that fits your life." })).toBeInTheDocument();
 });
 
-test("new-phone prediction omits optional inputs and displays the 11 closest phones", async () => {
+test("new-phone prediction explains the Random Forest result and confidence", async () => {
   render(<App />);
   fireEvent.click(screen.getByRole("button", { name: "Predict a new phone" }));
   expect(await screen.findByRole("heading", { name: "Predict a phone recommendation" })).toBeInTheDocument();
@@ -240,36 +234,36 @@ test("new-phone prediction omits optional inputs and displays the 11 closest pho
     "RAM (GB)": "8",
     "Storage (GB)": "128",
     "Battery (mAh)": "5000",
-    "Display size (inches)": "6.7",
+    "Display specification": "6.7 inches, 1084 x 2412 px, 120 Hz Display",
     "Refresh rate (Hz)": "120",
-    "Main camera (MP)": "50",
+    "Camera specification": "50 MP + 50 MP Dual Rear & 32 MP Front Camera",
     "Operating system": "Android 15",
     "Network connectivity": "Dual Sim, 4G, 5G, Wi-Fi",
   };
-  expect(screen.queryByLabelText("Rating (0-100)")).not.toBeInTheDocument();
-  expect(screen.queryByLabelText("Display specification")).not.toBeInTheDocument();
-  expect(screen.queryByLabelText("Camera specification")).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Rating")).not.toBeInTheDocument();
+  expect(screen.getByLabelText("Display specification")).toBeInTheDocument();
+  expect(screen.getByLabelText("Camera specification")).toBeInTheDocument();
   expect(screen.queryByLabelText("Market")).not.toBeInTheDocument();
   Object.entries(values).forEach(([label, value]) => {
     fireEvent.change(screen.getByLabelText(label), { target: { value } });
   });
+  expect(screen.getByLabelText("Price (USD)")).toHaveAttribute("min", "180");
+  expect(screen.getByLabelText("Price (USD)")).toHaveAttribute("max", "600");
+  expect(screen.getByText("For Mid-Range phones, the allowed price range is USD 180–600.")).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Fingerprint sensor"), { target: { value: "Yes" } });
   fireEvent.change(screen.getByLabelText("Face unlock"), { target: { value: "No" } });
-  fireEvent.click(screen.getByRole("button", { name: "Find 11 matches and predict" }));
+  fireEvent.click(screen.getByRole("button", { name: "Get recommendation" }));
 
-  expect(await screen.findByRole("heading", { name: "Recommended" })).toBeInTheDocument();
-  expect(screen.getByText("8 of 11 closest phones recommend it; 3 do not.")).toBeInTheDocument();
-  expect(screen.getAllByText(/% match/)).toHaveLength(11);
-  expect(screen.getAllByText(/Name match:/)).toHaveLength(11);
-  expect(screen.getByText("Random Forest test scores")).toBeInTheDocument();
-  expect(screen.getByText("Evaluated on 600 held-out phones")).toBeInTheDocument();
-  expect(within(document.querySelector(".prediction-metrics-grid")).getAllByText(/%/))
-    .toHaveLength(4);
-  expect(within(document.querySelector(".prediction-metrics-grid")).getAllByText(/%/).map((node) => node.textContent))
-    .toEqual(["99.7%", "99.4%", "99.4%", "99.4%"]);
-  expect(document.querySelector(".prediction-label")).toHaveClass("is-recommended");
-  expect(document.querySelectorAll(".neighbor-recommendation.is-recommended")).toHaveLength(8);
-  expect(document.querySelectorAll(".neighbor-recommendation.is-not-recommended")).toHaveLength(3);
+  expect(await screen.findByRole("heading", { name: "Not Recommended" })).toBeInTheDocument();
+  expect(screen.getByText("Random Forest confidence: 55%")).toBeInTheDocument();
+  expect(screen.getByText(/Recommended 45% · Not Recommended 55%/)).toBeInTheDocument();
+  expect(screen.getByText(/Price \(USD\) = 299 \(overall model importance: 6.5%\) changed the Recommended probability down by 4.5 percentage points compared with the typical training value \(250\)/)).toBeInTheDocument();
+  expect(screen.getByText(/positive change means this value raises the model's estimated Recommended probability/)).toBeInTheDocument();
+  expect(screen.getByText(/The final decision comes from the Random Forest/)).toBeInTheDocument();
+  expect(screen.getByText("How the Random Forest works")).toBeInTheDocument();
+  expect(screen.queryByText(/closest phones/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/test scores/)).not.toBeInTheDocument();
+  expect(document.querySelector(".prediction-label")).toHaveClass("is-not-recommended");
   expect(axios.post).toHaveBeenCalledWith(
     expect.stringContaining("/phones/predict-new"),
     expect.objectContaining({
@@ -278,6 +272,14 @@ test("new-phone prediction omits optional inputs and displays the 11 closest pho
       series_tier: "Mid-Range",
       price_usd: 299,
       ram_gb: 8,
+      storage_gb: 128,
+      battery_mah: 5000,
+      refresh_rate_hz: 120,
+      display_spec: "6.7 inches, 1084 x 2412 px, 120 Hz Display",
+      camera_spec: "50 MP + 50 MP Dual Rear & 32 MP Front Camera",
+      processor: "Snapdragon 7 Gen",
+      operating_system: "Android 15",
+      network_connectivity: "Dual Sim, 4G, 5G, Wi-Fi",
       has_fingerprint: "Yes",
       has_face_unlock: "No",
     })
@@ -285,9 +287,61 @@ test("new-phone prediction omits optional inputs and displays the 11 closest pho
   const predictionPayload = axios.post.mock.calls.find(([url]) =>
     url.endsWith("/phones/predict-new")
   )[1];
-  ["rating", "display_spec", "camera_spec", "market"].forEach((field) => {
+  ["market", "display_size_inches", "main_camera_mp"].forEach((field) => {
     expect(predictionPayload).not.toHaveProperty(field);
   });
+  expect(predictionPayload).not.toHaveProperty("rating");
+});
+
+test("low-spec prediction results are explained by the Random Forest", async () => {
+  render(<App />);
+  fireEvent.click(screen.getByRole("button", { name: "Predict a new phone" }));
+  await screen.findByRole("heading", { name: "Predict a phone recommendation" });
+  await waitFor(() => {
+    expect(screen.getByLabelText("Price (USD)")).toHaveAttribute("min", "60");
+    expect(screen.getByLabelText("Price (USD)")).toHaveAttribute("max", "1500");
+  });
+  expect(screen.getByText(/Supported input ranges/)).toBeInTheDocument();
+  const values = {
+    "Phone model": "Low Spec Phone",
+    Brand: "Example",
+    "Series tier": "Budget",
+    "Price (USD)": "100",
+    Processor: "Basic processor",
+    "RAM (GB)": "4",
+    "Storage (GB)": "64",
+    "Battery (mAh)": "4000",
+    "Display specification": "6.1 inch LCD",
+    "Refresh rate (Hz)": "60",
+    "Camera specification": "13 MP",
+    "Operating system": "Android",
+    "Network connectivity": "4G",
+  };
+  Object.entries(values).forEach(([label, value]) => {
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  });
+  expect(screen.getByLabelText("Price (USD)")).toHaveAttribute("min", "60");
+  expect(screen.getByLabelText("Price (USD)")).toHaveAttribute("max", "175");
+  fireEvent.change(screen.getByLabelText("Fingerprint sensor"), { target: { value: "No" } });
+  fireEvent.change(screen.getByLabelText("Face unlock"), { target: { value: "No" } });
+  expect(document.querySelector(".prediction-form").checkValidity()).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Get recommendation" }));
+  await waitFor(() => {
+    expect(axios.post).toHaveBeenCalledWith(
+      expect.stringContaining("/phones/predict-new"),
+      expect.objectContaining({ ram_gb: 4, storage_gb: 64 }),
+    );
+  });
+  const predictionCallIndex = axios.post.mock.calls.findIndex(([url]) =>
+    url.endsWith("/phones/predict-new")
+  );
+  const predictionResponse = await axios.post.mock.results[predictionCallIndex].value;
+  expect(predictionResponse.data).not.toHaveProperty("safeguards_applied");
+
+  expect(await screen.findByRole("heading", { name: "Not Recommended" })).toBeInTheDocument();
+  expect(screen.getByText("Random Forest prediction: Not Recommended")).toBeInTheDocument();
+  expect(screen.getByText(/The final decision comes from the Random Forest/)).toBeInTheDocument();
+  expect(screen.queryByText(/minimum/)).not.toBeInTheDocument();
 });
 
 test("admin link is available on the welcome page", async () => {
@@ -368,9 +422,9 @@ test("adding a phone refreshes the finder price range", async () => {
     "RAM (GB)": "12",
     "Storage (GB)": "256",
     "Battery (mAh)": "5000",
-    "Display size (inches)": "6.7",
+    "Display specification": "6.7 inches, OLED, 120 Hz",
     "Refresh rate (Hz)": "120",
-    "Main camera (MP)": "50",
+    "Camera description": "50 MP dual camera",
   };
   Object.entries(newPhone).forEach(([label, value]) => {
     fireEvent.change(screen.getByLabelText(label), { target: { value } });
@@ -600,9 +654,8 @@ test("each phone card opens a detailed AI recommendation modal", async () => {
 
   const dialog = await screen.findByRole("dialog");
   expect(within(dialog).getByText("Recommended")).toBeInTheDocument();
-  expect(within(dialog).getByText(
-    "Recommended due to high battery capacity and an optimal 6.7-inch display size."
-  )).toBeInTheDocument();
+  expect(within(dialog).getByText("Model confidence")).toBeInTheDocument();
+  expect(within(dialog).queryByText(/Recommended due to/)).not.toBeInTheDocument();
   expect(axios.post).toHaveBeenCalledWith(
     expect.stringContaining("/phones/2/recommendation"),
     {}

@@ -27,7 +27,6 @@ const translations = {
     maxPricePlaceholder: "e.g. 800",
     minPriceButton: "Show lowest-priced phones: USD {min}",
     maxPriceButton: "Show highest-priced phones: USD {max}",
-    market: "Market",
     model: "Model name",
     modelPlaceholder: "e.g. Galaxy, Redmi, iPhone",
     ram: "RAM",
@@ -43,9 +42,9 @@ const translations = {
     osPlaceholder: "Type or choose an OS",
     moreSpecifications: "More specifications",
     batteryCapacity: "Battery (mAh)",
-    displaySize: "Display size (inches)",
+    displaySpec: "Display specification",
     refreshRate: "Refresh rate (Hz)",
-    cameraResolution: "Main camera (MP)",
+    cameraSpec: "Camera specification",
     search: "Find matching phones",
     clear: "Clear filters",
     budgetRequired: "Enter a maximum budget or choose the catalog's lowest price.",
@@ -87,15 +86,14 @@ const translations = {
     recommendationSearching: "Finding recommendations...",
     recommendationBadge: "AI recommendation",
     notRecommendedBadge: "Not recommended",
-    recommendationScore: "Recommendation score: {score}/100",
-    recommendationFit: "Preference match: {score}%",
+    preferenceMatch: "Preference match: {score}%",
     recommendationConfidence: "Model confidence: {score}%",
+    modelConfidence: "Model confidence",
     anyOption: "Any",
     exactMatch: "Exact Match",
     closestMatch: "Closest match",
     getPhoneRecommendation: "Get AI Recommendation",
     recommendationTitle: "AI recommendation",
-    recommendationReason: "Why this phone",
     recommendationClose: "Close",
     recommendationLabel: "Recommended",
     notRecommendedLabel: "Not Recommended",
@@ -119,7 +117,6 @@ const translations = {
     maxPricePlaceholder: "ለምሳሌ 800",
     minPriceButton: "በዝቅተኛ ዋጋ ያሉ ስልኮችን አሳይ፦ USD {min}",
     maxPriceButton: "በከፍተኛ ዋጋ ያሉ ስልኮችን አሳይ፦ USD {max}",
-    market: "ገበያ",
     model: "የሞዴል ስም",
     modelPlaceholder: "ለምሳሌ Galaxy፣ Redmi፣ iPhone",
     ram: "RAM",
@@ -135,9 +132,9 @@ const translations = {
     osPlaceholder: "ይጻፉ ወይም ይምረጡ",
     moreSpecifications: "ተጨማሪ መረጃዎች",
     batteryCapacity: "ባትሪ (mAh)",
-    displaySize: "የስክሪን መጠን (ኢንች)",
+    displaySpec: "የስክሪን መግለጫ",
     refreshRate: "የማደሻ ፍጥነት (Hz)",
-    cameraResolution: "ዋና ካሜራ (MP)",
+    cameraSpec: "የካሜራ መግለጫ",
     search: "የሚመሳሰሉ ስልኮችን ፈልግ",
     clear: "ማጣሪያዎችን አጽዳ",
     budgetRequired: "ከፍተኛ በጀት ያስገቡ ወይም የዝርዝሩን ዝቅተኛ ዋጋ ይምረጡ።",
@@ -179,15 +176,14 @@ const translations = {
     recommendationSearching: "የሚመከሩ ስልኮችን በመፈለግ ላይ...",
     recommendationBadge: "በAI የተመከረ",
     notRecommendedBadge: "አይመከርም",
-    recommendationScore: "የምክር ነጥብ፦ {score}/100",
-    recommendationFit: "ከፍላጎት ጋር ተዛማጅነት፦ {score}%",
-    recommendationConfidence: "የзагвар итгэлцэл፦ {score}%",
+    preferenceMatch: "ከፍላጎት ጋር ተዛማጅነት፦ {score}%",
+    recommendationConfidence: "የሞዴሉ እምነት፦ {score}%",
+    modelConfidence: "የሞዴሉ እምነት",
     anyOption: "ማንኛውም",
     exactMatch: "ትክክለኛ ተዛማጅ",
     closestMatch: "በጣም የቀረበ ተዛማጅ",
     getPhoneRecommendation: "በAI ምክር ያግኙ",
     recommendationTitle: "የAI ምክር",
-    recommendationReason: "የስልኩ ጥቅምና ጉዳት",
     recommendationClose: "ዝጋ",
     recommendationLabel: "ይመከራል",
     notRecommendedLabel: "አይመከርም",
@@ -201,15 +197,14 @@ const emptyFilters = {
   ram_gb: "",
   storage_gb: "",
   battery_mah: "",
-  display_size_inches: "",
   refresh_rate_hz: "",
-  camera_mp: "",
+  display_spec: "",
+  camera_spec: "",
   rating: "",
   processor: "",
   operating_system: "",
   specification: "",
   memory: "",
-  market: "",
   has_fingerprint: "",
   has_face_unlock: "",
 };
@@ -233,15 +228,14 @@ function App() {
     ram_gb: [],
     storage_gb: [],
     battery_mah: [],
-    display_size_inches: [],
     refresh_rate_hz: [],
-    camera_mp: [],
+    display_specs: [],
+    camera_specs: [],
     models: [],
     processors: [],
     operating_systems: [],
     specifications: [],
     memories: [],
-    markets: [],
     ratings: [],
     has_fingerprint: [],
     has_face_unlock: [],
@@ -565,13 +559,12 @@ function App() {
                   <summary>{text.moreSpecifications}</summary>
                   <div className="advanced-specs-grid">
                     {field("battery_mah", text.batteryCapacity, <input id="battery_mah" name="battery_mah" type="number" min="1" list="battery-options" value={filters.battery_mah} onChange={updateFilter} />)}
-                    {field("display_size_inches", text.displaySize, <input id="display_size_inches" name="display_size_inches" type="number" min="1" step="0.01" list="display-options" value={filters.display_size_inches} onChange={updateFilter} />)}
                     {field("refresh_rate_hz", text.refreshRate, <input id="refresh_rate_hz" name="refresh_rate_hz" type="number" min="1" list="refresh-options" value={filters.refresh_rate_hz} onChange={updateFilter} />)}
-                    {field("camera_mp", text.cameraResolution, <input id="camera_mp" name="camera_mp" type="number" min="1" list="camera-options" value={filters.camera_mp} onChange={updateFilter} />)}
+                    {field("display_spec", text.displaySpec, <input id="display_spec" name="display_spec" type="search" list="display-spec-options" value={filters.display_spec} onChange={updateFilter} />)}
+                    {field("camera_spec", text.cameraSpec, <input id="camera_spec" name="camera_spec" type="search" list="camera-spec-options" value={filters.camera_spec} onChange={updateFilter} />)}
                     {field("rating", text.ratingPreference, <input id="rating" name="rating" type="number" min="0" max="100" step="1" list="rating-options" value={filters.rating} onChange={updateFilter} />)}
                     {field("specification", text.details, <input id="specification" name="specification" type="search" list="specification-options" value={filters.specification} onChange={updateFilter} />)}
                     {field("memory", text.memory, <input id="memory" name="memory" type="search" list="memory-options" value={filters.memory} onChange={updateFilter} />)}
-                    {field("market", text.market, <input id="market" name="market" type="search" list="market-options" value={filters.market} onChange={updateFilter} />)}
                     {field("has_fingerprint", text.fingerprint, (
                       <select id="has_fingerprint" name="has_fingerprint" value={filters.has_fingerprint} onChange={updateFilter}>
                         <option value="">{text.anyOption}</option>
@@ -610,13 +603,12 @@ function App() {
               <datalist id="processor-options">{options.processors.map((value) => <option key={value} value={value} />)}</datalist>
               <datalist id="os-options">{options.operating_systems.map((value) => <option key={value} value={value} />)}</datalist>
               <datalist id="battery-options">{options.battery_mah.map((value) => <option key={value} value={value} />)}</datalist>
-              <datalist id="display-options">{options.display_size_inches.map((value) => <option key={value} value={value} />)}</datalist>
               <datalist id="refresh-options">{options.refresh_rate_hz.map((value) => <option key={value} value={value} />)}</datalist>
-              <datalist id="camera-options">{options.camera_mp.map((value) => <option key={value} value={value} />)}</datalist>
+              <datalist id="display-spec-options">{options.display_specs.map((value) => <option key={value} value={value} />)}</datalist>
+              <datalist id="camera-spec-options">{options.camera_specs.map((value) => <option key={value} value={value} />)}</datalist>
               <datalist id="rating-options">{options.ratings.map((value) => <option key={value} value={value} />)}</datalist>
               <datalist id="specification-options">{options.specifications.map((value) => <option key={value} value={value} />)}</datalist>
               <datalist id="memory-options">{options.memories.map((value) => <option key={value} value={value} />)}</datalist>
-              <datalist id="market-options">{options.markets.map((value) => <option key={value} value={value} />)}</datalist>
               <datalist id="price-options">{options.prices.map((value) => <option key={value} value={value} />)}</datalist>
               <div className="filter-actions">
                 <button className="search-button" type="submit" disabled={loading}>
@@ -701,7 +693,7 @@ function App() {
                           ) : null}
                           {phone.match_score != null && hasSearchCriteria && (
                             <span className="phone-match-score">
-                              {text.recommendationFit.replace("{score}", phone.match_score.toLocaleString())}
+                              {text.preferenceMatch.replace("{score}", phone.match_score.toLocaleString())}
                             </span>
                           )}
                           <div className="media-links" aria-label={`${phone.model} media links`}>
@@ -728,20 +720,12 @@ function App() {
                         <div><span>{text.storage}</span><strong>{getStorageLabel(phone, text.notListed)}</strong></div>
                         <div><span>{text.processor}</span><strong>{phone.processor || "—"}</strong></div>
                         <div><span>{text.battery}</span><strong>{phone.battery_mah ? `${phone.battery_mah} mAh` : "—"}</strong></div>
-                        <div><span>{text.display}</span><strong>{phone.display_size_inches ? `${phone.display_size_inches} in${phone.refresh_rate_hz ? ` · ${phone.refresh_rate_hz} Hz` : ""}` : "—"}</strong></div>
-                        <div><span>{text.camera}</span><strong>{phone.camera || "—"}</strong></div>
+                        <div><span>{text.display}</span><strong>{phone.display_spec || "—"}</strong></div>
+                        <div><span>{text.camera}</span><strong>{phone.camera_spec || "—"}</strong></div>
                       </div>
                       {phone.recommended !== undefined && (
                         <div className={`recommendation-badge ${phone.recommended ? "is-recommended" : "is-not-recommended"}`}>
                           <strong>{phone.recommended ? text.recommendationBadge : text.notRecommendedBadge}</strong>
-                          <span>{text.recommendationScore.replace(
-                            "{score}",
-                            phone.recommendation_score.toLocaleString()
-                          )}</span>
-                          <span>{text.recommendationFit.replace(
-                            "{score}",
-                            phone.match_score.toLocaleString()
-                          )}</span>
                           <span>{text.recommendationConfidence.replace(
                             "{score}",
                             phone.confidence.toLocaleString()
@@ -767,13 +751,12 @@ function App() {
                         <summary>{text.moreDetails}</summary>
                         <dl>
                           <div><dt>{text.operatingSystem}</dt><dd>{phone.operating_system || text.notListed}</dd></div>
-                          <div><dt>{text.market}</dt><dd>{phone.market || text.notListed}</dd></div>
                           <div><dt>{text.storage}</dt><dd>{getStorageLabel(phone, text.notListed)}</dd></div>
                           <div><dt>{text.ram}</dt><dd>{phone.ram_gb ? `${phone.ram_gb} GB` : phone.ram || text.notListed}</dd></div>
                           <div><dt>{text.batteryCapacity}</dt><dd>{phone.battery_mah ? `${phone.battery_mah} mAh` : text.notListed}</dd></div>
-                          <div><dt>{text.displaySize}</dt><dd>{phone.display_size_inches ? `${phone.display_size_inches} inches` : text.notListed}</dd></div>
+                          <div><dt>{text.displaySpec}</dt><dd>{phone.display_spec || text.notListed}</dd></div>
                           <div><dt>{text.refreshRate}</dt><dd>{phone.refresh_rate_hz ? `${phone.refresh_rate_hz} Hz` : text.notListed}</dd></div>
-                          <div><dt>{text.cameraResolution}</dt><dd>{phone.camera_mp ? `${phone.camera_mp} MP` : phone.camera || text.notListed}</dd></div>
+                          <div><dt>{text.cameraSpec}</dt><dd>{phone.camera_spec || text.notListed}</dd></div>
                           <div><dt>{text.details}</dt><dd>{phone.specification || text.notListed}</dd></div>
                           <div><dt>{text.memory}</dt><dd>{phone.memory || text.notListed}</dd></div>
                           <div><dt>{text.fingerprint}</dt><dd>{phone.has_fingerprint || text.notListed}</dd></div>
@@ -821,19 +804,9 @@ function App() {
                 <span className={`recommendation-verdict ${recommendationDetails.recommended ? "is-recommended" : "is-not-recommended"}`}>
                   {recommendationDetails.recommended ? text.recommendationLabel : text.notRecommendedLabel}
                 </span>
-                <h3>{text.recommendationReason}</h3>
-                <p>{recommendationDetails.recommendation_reason}</p>
                 <dl>
                   <div>
-                    <dt>{text.recommendationScore.replace("{score}", "")}</dt>
-                    <dd>{recommendationDetails.recommendation_score}/100</dd>
-                  </div>
-                  <div>
-                    <dt>{text.recommendationFit.replace("{score}", "")}</dt>
-                    <dd>{recommendationDetails.match_score}%</dd>
-                  </div>
-                  <div>
-                    <dt>{text.recommendationConfidence.replace("{score}", "")}</dt>
+                    <dt>{text.modelConfidence}</dt>
                     <dd>{recommendationDetails.confidence}%</dd>
                   </div>
                 </dl>

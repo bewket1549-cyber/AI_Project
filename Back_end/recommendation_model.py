@@ -12,45 +12,34 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 
 LABEL_COLUMN = "Recommendation_Label"
 SOURCE_LABEL_COLUMN = "Recommendation"
-LABEL_THRESHOLD = 0.64
-SERIES_TIER_CODES = {"Budget": 1, "Mid-Range": 2, "Flagship": 3}
 LINK_COLUMNS = (
     "Image_Search_URL",
     "Video_Search_URL",
     "GIF_Search_URL",
 )
 MODEL_FEATURE_COLUMNS = (
-    "Model",
     "Brand",
     "Series_Tier",
-    "Series_Tier_Code",
     "Price_USD",
-    "Rating",
     "Processor",
     "RAM_GB",
     "Storage_GB",
     "Battery_mAh",
     "Display_Spec",
-    "Display_Size_Inches",
     "Refresh_Rate_Hz",
     "Camera_Spec",
-    "Main_Camera_MP",
     "OperatingSystem",
     "Network_Connectivity",
     "Has_Fingerprint",
     "Has_Face_Unlock",
-    "Market",
 )
+MODEL_TEXT_FEATURES = ("Display_Spec", "Camera_Spec")
 MODEL_NUMERIC_FEATURES = (
-    "Series_Tier_Code",
     "Price_USD",
-    "Rating",
     "RAM_GB",
     "Storage_GB",
     "Battery_mAh",
-    "Display_Size_Inches",
     "Refresh_Rate_Hz",
-    "Main_Camera_MP",
     "Has_Fingerprint",
     "Has_Face_Unlock",
 )
@@ -58,56 +47,9 @@ MODEL_CATEGORICAL_FEATURES = (
     "Brand",
     "Series_Tier",
     "Processor",
-    "Display_Spec",
-    "Camera_Spec",
     "OperatingSystem",
     "Network_Connectivity",
-    "Market",
 )
-CATALOG_COLUMNS = (
-    "Phone_ID",
-    "Model",
-    "Price",
-    "Rating",
-    "Specification",
-    "Processor",
-    "RAM",
-    "Camera",
-    "Memory",
-    "OperatingSystem",
-    "Internal_Storage",
-    "Storage_GB",
-    "Battery_mAh",
-    "Display_Size_Inches",
-    "Refresh_Rate_Hz",
-    "Main_Camera_MP",
-    "Has_Fingerprint",
-    "Has_Face_Unlock",
-    "Image_Search_URL",
-    "Video_Search_URL",
-    "GIF_Search_URL",
-    "Market",
-)
-NUMERIC_FEATURES = [
-    "Price_USD",
-    "Rating",
-    "RAM_Value",
-    "Storage_GB",
-    "Battery_mAh",
-    "Display_Size_Inches",
-    "Refresh_Rate_Hz",
-    "Main_Camera_MP",
-]
-CATEGORICAL_FEATURES = [
-    "Processor",
-    "OperatingSystem",
-    "Specification",
-    "Camera",
-    "Memory",
-    "Market",
-    "Has_Fingerprint",
-    "Has_Face_Unlock",
-]
 
 
 def parse_ram_gb(value):
@@ -161,51 +103,9 @@ def build_model_features(records):
         features[column] = pd.to_numeric(features[column], errors="coerce")
     for column in MODEL_CATEGORICAL_FEATURES:
         features[column] = features[column].fillna("Not listed").astype(str)
-    features["Model"] = features["Model"].fillna("").astype(str)
+    for column in MODEL_TEXT_FEATURES:
+        features[column] = features[column].fillna("").astype(str)
     return features
-
-
-def recommendation_scores(reference, candidates):
-    reference_features = build_model_features(reference)
-    candidate_features = build_model_features(candidates)
-    columns = [
-        "Rating",
-        "RAM_GB",
-        "Storage_GB",
-        "Battery_mAh",
-        "Display_Size_Inches",
-        "Refresh_Rate_Hz",
-        "Main_Camera_MP",
-    ]
-    component_scores = []
-    for column in columns:
-        reference_values = pd.to_numeric(
-            reference_features[column], errors="coerce"
-        ).dropna().to_numpy()
-        values = pd.to_numeric(
-            candidate_features[column], errors="coerce"
-        ).fillna(float(np.median(reference_values)))
-        percentiles = np.searchsorted(
-            np.sort(reference_values), values.to_numpy(), side="right"
-        ) / len(reference_values)
-        if column == "Display_Size_Inches":
-            percentiles = 0.5 + (percentiles - 0.5) * 0.4
-        component_scores.append(percentiles)
-
-    reference_prices = price_values(reference).dropna().to_numpy()
-    candidate_prices = price_values(candidates).fillna(
-        float(np.median(reference_prices))
-    )
-    affordability = 1 - np.searchsorted(
-        np.sort(reference_prices), candidate_prices.to_numpy(), side="right"
-    ) / len(reference_prices)
-    component_scores.append(affordability)
-    return np.mean(component_scores, axis=0)
-
-
-def recommendation_labels(reference, candidates):
-    scores = recommendation_scores(reference, candidates)
-    return np.where(scores >= LABEL_THRESHOLD, "Recommended", "Not Recommended")
 
 
 def build_classifier(training):
@@ -221,17 +121,20 @@ def build_classifier(training):
             ),
             MODEL_CATEGORICAL_FEATURES,
         ),
+    ]
+    preprocessors.extend(
         (
-            "model_text",
+            f"{column.lower()}_text",
             TfidfVectorizer(
                 lowercase=True,
                 ngram_range=(1, 2),
                 token_pattern=r"(?u)\b\w+\b",
                 max_features=5000,
             ),
-            "Model",
-        ),
-    ]
+            column,
+        )
+        for column in MODEL_TEXT_FEATURES
+    )
     classifier = Pipeline(
         [
             ("preprocessing", ColumnTransformer(preprocessors)),
@@ -241,6 +144,7 @@ def build_classifier(training):
                     n_estimators=200,
                     class_weight="balanced_subsample",
                     random_state=42,
+                    max_features=0.75,
                 ),
             ),
         ]
@@ -264,3 +168,53 @@ def build_classifier(training):
         labels,
     )
     return classifier
+
+
+def feature_importance_weights(classifier):
+    preprocessor = classifier.named_steps["preprocessing"]
+    forest = classifier.named_steps["classifier"]
+    feature_names = preprocessor.get_feature_names_out()
+    importances = forest.feature_importances_
+    weights = {feature: 0.0 for feature in MODEL_FEATURE_COLUMNS}
+    text_features_by_transformer = {
+        f"{feature.lower()}_text": feature for feature in MODEL_TEXT_FEATURES
+    }
+
+    for transformed_name, importance in zip(feature_names, importances):
+        transformer, transformed_feature = transformed_name.split("__", 1)
+        if transformer == "numeric":
+            feature = transformed_feature
+        elif transformer == "categorical":
+            matches = [
+                candidate
+                for candidate in MODEL_CATEGORICAL_FEATURES
+                if transformed_feature.startswith(f"{candidate}_")
+            ]
+            if len(matches) != 1:
+                raise ValueError(
+                    "Could not map encoded model feature to its source column: "
+                    f"{transformed_feature}"
+                )
+            feature = matches[0]
+        else:
+            feature = text_features_by_transformer.get(transformer)
+            if feature is None:
+                raise ValueError(
+                    f"Unexpected transformed feature group: {transformer}"
+                )
+        weights[feature] += float(importance)
+
+    total_importance = sum(weights.values())
+    if total_importance <= 0:
+        raise ValueError("The classifier has no measurable feature importance.")
+    return [
+        {
+            "feature": feature,
+            "importance_percentage": round(
+                importance / total_importance * 100, 2
+            ),
+        }
+        for feature, importance in sorted(
+            weights.items(), key=lambda item: (-item[1], item[0])
+        )
+    ]
