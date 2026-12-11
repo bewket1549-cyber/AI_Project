@@ -1,9 +1,5 @@
 # Mela Smartphone Finder
-## Presentation Walkthrough and Code Guide
-
-This is a speaker-friendly guide in everyday English. It follows the order of a short presentation and explains the real project code with small excerpts.
-
-**Important:** The source files include comments for important logic. Each code excerpt below names a source file and gives a line-number link to the relevant code. Excerpts are shortened for teaching; use the link to see the full function.
+## Presentation 
 
 ## Presentation order
 
@@ -15,25 +11,14 @@ This is a speaker-friendly guide in everyday English. It follows the order of a 
 6. Walk through a new-phone prediction from form to result.
 7. Describe catalog search and the other backend features.
 8. Point out the main project files, tests, and limitations.
-9. Finish with a short live demonstration.
-
----
 
 ## 1. Opening: what does Mela do?
 
-### Suggested words to say
-
-> Mela helps people find and compare smartphones. A visitor can search a phone catalog, see close matches, ask for a recommendation, or enter the details of a new phone that is not in the catalog. The app also supports English and Amharic, user ratings, popular-phone lists, PDF downloads, and an admin screen for catalog updates.
+> Smart phone recommendation system helps people find and compare smartphones. A visitor can search a phone catalog, see close matches, ask for a recommendation, or enter the details of a new phone that is not in the catalog. The app also supports English and Amharic, user ratings, popular-phone lists, PDF downloads, and an admin screen for catalog updates.
 
 ### One-sentence summary
 
 > The React website sends phone details to a FastAPI backend. The backend searches catalog data or uses a trained Random Forest, then sends a result back to the website.
-
-### Important distinction
-
-The finder can show a **match score** for how closely a catalog phone matches the visitor's filters. That score is not the same as the Random Forest's recommendation probability.
-
----
 
 ## 2. Words to know
 
@@ -62,8 +47,6 @@ The finder can show a **match score** for how closely a catalog phone matches th
 | **Held-out test set** | Data kept separate from training so the model can be evaluated on examples it did not fit. |
 | **SQLite** | A small database stored in a file on the backend computer. |
 
----
-
 ## 3. System architecture: follow the data
 
 ### Diagram to show
@@ -87,7 +70,6 @@ JSON response or PDF bytes
   v
 React displays the result or downloads the PDF
 ```
-
 ### Suggested words to say
 
 > The user works in the browser. React keeps track of the form and screen state. Axios sends the data to FastAPI. FastAPI checks the request, runs the right backend function, and sends a response. CSV files hold phone data, while SQLite files hold a few small records that need to persist, such as admin sessions and rating totals.
@@ -111,12 +93,9 @@ React displays the result or downloads the PDF
 
 The backend dependencies are listed in [`Back_end/requirements.txt`](Back_end/requirements.txt). Frontend dependencies and commands are in [`Front_end/package.json`](Front_end/package.json).
 
----
-
 ## 4. Data: what the system learns from
 
 The source dataset is [`Back_end/Smartphone_Full_Dataset.csv`](Back_end/Smartphone_Full_Dataset.csv). The prepared files currently contain:
-
 - `SmartphoneDataset_Catalog_Clean.csv`: 3,000 catalog rows.
 - `SmartphoneDataset_Training_Clean.csv`: 2,400 rows used to fit the model.
 - `SmartphoneDataset_Test.csv`: 600 rows reserved for evaluation.
@@ -124,7 +103,6 @@ The source dataset is [`Back_end/Smartphone_Full_Dataset.csv`](Back_end/Smartpho
 The training and test rows are separated by phone ID. The test data is not used to fit the classifier.
 
 ### The 14 model features
-
 1. Brand
 2. Series tier
 3. Price in USD
@@ -161,7 +139,6 @@ training, test = train_test_split(
     stratify=source[SOURCE_LABEL_COLUMN],
 )
 ```
-
 **How to explain it:**
 
 - `test_size` sets aside 20% for the test set.
@@ -173,7 +150,7 @@ The main functions in this dataset script are:
 
 | Function | What it does |
 |---|---|
-| `clean_source()` | Checks the source columns and values, removes unused source-only fields, and stops if required data is invalid. |
+| `clean_source()` | Checks the source columns and values, keeps only model/catalog fields, and stops if required data is invalid. |
 | `split_training_test(source)` | Makes the reproducible, stratified training/test split and checks for ID overlap. |
 | `write_datasets(training, test, catalog)` | Writes the catalog, training, and test CSV files through temporary files. |
 | `prepare_datasets()` | Runs the cleaning, splitting, and writing steps in order. |
@@ -518,14 +495,14 @@ The backend currently allows all CORS origins, which is suitable only for local 
 
 The admin page asks `GET /admin/status` whether an account is already set up. When the response says `configured: true`, the page opens in sign-in mode. The switch between signup and sign-in is only shown when `configured` is false. The backend also rejects a second account.
 
-When `Back_end/admin_auth.sqlite3` contains an admin account, this app shows sign-in instead of first-time signup. If the status request cannot reach the backend, the page also defaults to sign-in and shows an error. If the browser is connected to a different backend, that server may have a different database and status. For this workspace, the old damaged database is preserved as `Back_end/admin_auth.sqlite3.corrupt-backup`; the active database is empty, and `/admin/status` currently returns `configured: false`.
+When `Back_end/admin_auth.sqlite3` contains an admin account, this app shows sign-in instead of first-time signup. If the status request cannot reach the backend, the page defaults to sign-in and shows an error. The active local database is checked separately by each running backend, so a backend connected through another URL can show a different admin status.
 
 #### How to reset the local admin account
 
 There is no password-reset screen or password-reset API in this project. If you know the password, sign in as usual. If you own this local development copy and want to create a new first admin, you can reset its authentication database. **This removes the existing admin account and logs out all admin sessions. Do not do it on a shared or production server without authorization.**
 
 1. Stop the backend with `Ctrl+C`.
-2. Rename the exact authentication database so it is preserved as a backup.
+2. Move the exact authentication database aside with a clearly dated backup name.
 3. Restart the backend.
 4. The backend creates a fresh empty database. The admin page then sees `configured: false` and shows signup.
 

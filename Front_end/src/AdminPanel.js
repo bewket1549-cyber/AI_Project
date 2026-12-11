@@ -1,3 +1,4 @@
+// React state hooks and the HTTP client used for catalog administration.
 import React, { useEffect, useMemo, useState } from "react";
 import axios from "axios";
 
@@ -206,6 +207,7 @@ const adminTranslations = {
 };
 
 const getErrorMessage = (error, language) =>
+  // Extract the API error detail or provide a language-specific fallback.
   ({
     401: adminTranslations[language].invalidCredentials,
     409: adminTranslations[language].accountExists,

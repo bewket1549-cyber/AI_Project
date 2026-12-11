@@ -1,3 +1,4 @@
+// React rendering libraries and application entry-point assets.
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import './index.css';

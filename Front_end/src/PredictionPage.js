@@ -1,3 +1,4 @@
+// React state hooks and the HTTP client used for recommendation requests.
 import React, { useEffect, useState } from "react";
 import axios from "axios";
 
@@ -135,6 +136,7 @@ const labels = {
 };
 
 function PredictionPage({ language, onBack }) {
+  // Manage prediction form state, validation, API submission, and factor explanations.
   const text = labels[language] || labels.en;
   // Convert backend feature names into the labels shown in the selected language.
   // Translate backend feature keys into readable labels for the explanation.

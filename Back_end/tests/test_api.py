@@ -1,8 +1,10 @@
+# Standard-library test isolation and filesystem helpers.
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+# FastAPI test client and project API module under test.
 from fastapi.testclient import TestClient
 
 from Back_end import main as api
@@ -13,6 +15,7 @@ class ApiRouteTests(unittest.TestCase):
 
     def setUp(self):
         # Isolate mutable catalog and SQLite writes from the developer's data files.
+        """Function setUp."""
         self.temporary_directory = tempfile.TemporaryDirectory()
         temporary_path = Path(self.temporary_directory.name)
         self.original_dataset = api.df
@@ -31,6 +34,7 @@ class ApiRouteTests(unittest.TestCase):
         self.phone = api.df.iloc[0]
 
     def tearDown(self):
+        """Function tearDown."""
         self.client.close()
         api.df = self.original_dataset
         api.DATASET_PATH = self.original_dataset_path
@@ -39,6 +43,7 @@ class ApiRouteTests(unittest.TestCase):
         self.temporary_directory.cleanup()
 
     def admin_headers(self):
+        """Function admin_headers."""
         response = self.client.post(
             "/admin/login",
             json={"email": "admin@example.com", "password": "test-password"},
@@ -49,6 +54,7 @@ class ApiRouteTests(unittest.TestCase):
     @staticmethod
     def admin_phone_payload(model="API Test Phone"):
         # Share one valid request body across admin create/update tests.
+        """Function admin_phone_payload."""
         return {
             "model": model,
             "brand": "Test Brand",
@@ -68,6 +74,7 @@ class ApiRouteTests(unittest.TestCase):
         }
 
     def test_root_model_metrics_and_phone_options_routes(self):
+        """Function test_root_model_metrics_and_phone_options_routes."""
         response = self.client.get("/")
         self.assertEqual(response.status_code, 200)
         self.assertIn("running", response.json()["message"])
@@ -131,6 +138,7 @@ class ApiRouteTests(unittest.TestCase):
         )
 
     def test_phone_search_route_and_validation(self):
+        """Function test_phone_search_route_and_validation."""
         response = self.client.get("/phones", params={"limit": 1})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["total"], len(api.df))
@@ -140,6 +148,7 @@ class ApiRouteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 422)
 
     def test_phone_model_name_is_not_a_recommendation_predictor(self):
+        """Function test_phone_model_name_is_not_a_recommendation_predictor."""
         first_phone = self.phone.copy()
         second_phone = self.phone.copy()
         second_phone["Model"] = "Unrelated Model Name"
@@ -150,6 +159,7 @@ class ApiRouteTests(unittest.TestCase):
         api.pd.testing.assert_frame_equal(first_features, second_features)
 
     def test_recommendation_routes_and_validation(self):
+        """Function test_recommendation_routes_and_validation."""
         response = self.client.post(
             "/phones/recommendations",
             json={"model": str(self.phone["Model"]), "limit": 2},
@@ -176,6 +186,7 @@ class ApiRouteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 404)
 
     def test_new_phone_prediction_route_and_validation(self):
+        """Function test_new_phone_prediction_route_and_validation."""
         response = self.client.post(
             "/phones/predict-new",
             json={
@@ -230,6 +241,7 @@ class ApiRouteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 422)
 
     def test_new_phone_prediction_rejects_numeric_values_outside_training_range(self):
+        """Function test_new_phone_prediction_rejects_numeric_values_outside_training_range."""
         payload = {
             "model": "Out of Range Test Phone",
             "brand": "Test Brand",
@@ -257,6 +269,7 @@ class ApiRouteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 422)
 
     def test_phone_endpoints_reject_negative_numeric_values(self):
+        """Function test_phone_endpoints_reject_negative_numeric_values."""
         prediction_payload = {
             "model": "Negative Input Test Phone",
             "brand": "Test Brand",
@@ -307,6 +320,7 @@ class ApiRouteTests(unittest.TestCase):
                 self.assertEqual(response.status_code, 422)
 
     def test_new_phone_prediction_rejects_prices_below_tier_minimum(self):
+        """Function test_new_phone_prediction_rejects_prices_below_tier_minimum."""
         payload = {
             "model": "Tier Price Test Phone",
             "brand": "Test Brand",
@@ -340,6 +354,7 @@ class ApiRouteTests(unittest.TestCase):
         self.assertIn("may indicate a counterfeit", response.json()["detail"])
 
     def test_expensive_new_phone_reduces_recommendation_probability(self):
+        """Function test_expensive_new_phone_reduces_recommendation_probability."""
         payload = {
             "model": "Expensive Budget Test Phone",
             "brand": "Test Brand",
@@ -427,6 +442,7 @@ class ApiRouteTests(unittest.TestCase):
         )
 
     def test_price_benchmark_uses_similar_specs_and_tier_fallback(self):
+        """Function test_price_benchmark_uses_similar_specs_and_tier_fallback."""
         phone = self.phone
         matching_values = {
             "brand": str(phone["Brand"]),
@@ -468,6 +484,7 @@ class ApiRouteTests(unittest.TestCase):
         self.assertEqual(benchmark, api.PREDICTION_TIER_PRICE_RANGES["Budget"]["maximum"])
 
     def test_new_phone_prediction_uses_configured_tier_price_bounds(self):
+        """Function test_new_phone_prediction_uses_configured_tier_price_bounds."""
         payload = {
             "model": "Tier Boundary Test Phone",
             "brand": "Test Brand",
@@ -506,6 +523,7 @@ class ApiRouteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
 
     def test_new_phone_prediction_rejects_incompatible_chipset_brand(self):
+        """Function test_new_phone_prediction_rejects_incompatible_chipset_brand."""
         payload = {
             "model": "Brand Processor Test Phone",
             "brand": "Samsung",
@@ -532,7 +550,9 @@ class ApiRouteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
 
     def test_low_spec_phone_uses_classifier_prediction_without_threshold_override(self):
+        """Function test_low_spec_phone_uses_classifier_prediction_without_threshold_override."""
         def predict_proba(features):
+            """Function predict_proba."""
             if float(features.iloc[0]["Price_USD"]) == 99:
                 return api.np.array([[0.2, 0.8]])
             return api.np.array([[0.9, 0.1]])
@@ -591,6 +611,7 @@ class ApiRouteTests(unittest.TestCase):
         self.assertGreater(price_effect["importance_percentage"], 0)
 
     def test_pdf_export_routes(self):
+        """Function test_pdf_export_routes."""
         response = self.client.get("/phones/export/pdf")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.headers["content-type"], "application/pdf")
@@ -605,6 +626,7 @@ class ApiRouteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 404)
 
     def test_search_interest_and_popularity_routes(self):
+        """Function test_search_interest_and_popularity_routes."""
         response = self.client.get("/phones/popular")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["items"], [])
@@ -626,6 +648,7 @@ class ApiRouteTests(unittest.TestCase):
         self.assertIn("recommendation_score", response.json()["items"][0])
 
     def test_phone_ratings_update_the_average_and_persist(self):
+        """Function test_phone_ratings_update_the_average_and_persist."""
         previous_rating = float(self.phone["Rating"])
         response = self.client.post(
             f"/phones/{self.phone_id}/rating",
@@ -656,6 +679,7 @@ class ApiRouteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 404)
 
     def test_admin_can_create_phone_without_rating_and_accept_first_rating(self):
+        """Function test_admin_can_create_phone_without_rating_and_accept_first_rating."""
         response = self.client.post(
             "/admin/signup",
             json={
@@ -684,6 +708,7 @@ class ApiRouteTests(unittest.TestCase):
         self.assertEqual(response.json()["rating_count"], 1)
 
     def test_admin_update_preserves_visitor_average_rating(self):
+        """Function test_admin_update_preserves_visitor_average_rating."""
         response = self.client.post(
             "/admin/signup",
             json={
@@ -710,6 +735,7 @@ class ApiRouteTests(unittest.TestCase):
         self.assertEqual(updated.json()["rating"], rated.json()["rating"])
 
     def test_admin_auth_and_catalog_crud_routes(self):
+        """Function test_admin_auth_and_catalog_crud_routes."""
         response = self.client.get("/admin/status")
         self.assertEqual(response.status_code, 200)
         self.assertFalse(response.json()["configured"])

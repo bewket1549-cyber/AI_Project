@@ -1,6 +1,8 @@
+// React component library and HTTP-free welcome-screen view.
 import React from "react";
 
 function WelcomeScreen({ language, onContinue, onPredict, onLanguageChange, onAdmin }) {
+  // Render the localized entry screen and route to finder, prediction, or admin views.
   // Keep this screen presentational; App owns navigation and language state.
   const isAmharic = language === "am";
 

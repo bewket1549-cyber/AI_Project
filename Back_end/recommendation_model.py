@@ -1,5 +1,7 @@
+# Standard-library text and numeric parsing.
 import re
 
+# Numerical data, dataframe handling, and scikit-learn model components.
 import numpy as np
 import pandas as pd
 from sklearn.compose import ColumnTransformer

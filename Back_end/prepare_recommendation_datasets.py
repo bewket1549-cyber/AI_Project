@@ -1,5 +1,7 @@
+# Standard-library filesystem path handling.
 from pathlib import Path
 
+# Data loading and the fixed-strategy test split.
 import pandas as pd
 from sklearn.model_selection import train_test_split
 
@@ -44,14 +46,6 @@ DATASET_COLUMNS = (
     SOURCE_LABEL_COLUMN,
     *LINK_COLUMNS,
 )
-REMOVED_SOURCE_COLUMNS = {
-    "Series_Tier_Code",
-    "Display_Size_Inches",
-    "Main_Camera_MP",
-    "Market",
-}
-
-
 def clean_source():
     """Load the source CSV and stop if its schema or values are invalid."""
     # Validate the source schema and values before writing any split files.
@@ -61,9 +55,7 @@ def clean_source():
         raise ValueError(
             f"Smartphone dataset is missing columns: {sorted(missing_columns)}"
         )
-    unexpected_columns = set(source.columns).difference(
-        set(DATASET_COLUMNS) | REMOVED_SOURCE_COLUMNS
-    )
+    unexpected_columns = set(source.columns).difference(set(DATASET_COLUMNS))
     if unexpected_columns:
         raise ValueError(
             f"Smartphone dataset contains unexpected columns: "

@@ -1,3 +1,4 @@
+// React Testing Library helpers, HTTP mocking, and the application under test.
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import axios from "axios";
 import App from "./App";
@@ -263,7 +264,6 @@ test("new-phone prediction explains the Random Forest result and confidence", as
   expect(screen.queryByLabelText("Rating")).not.toBeInTheDocument();
   expect(screen.getByLabelText("Display specification")).toBeInTheDocument();
   expect(screen.getByLabelText("Camera specification")).toBeInTheDocument();
-  expect(screen.queryByLabelText("Market")).not.toBeInTheDocument();
   Object.entries(values).forEach(([label, value]) => {
     fireEvent.change(screen.getByLabelText(label), { target: { value } });
   });

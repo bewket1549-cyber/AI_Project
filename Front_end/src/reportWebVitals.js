@@ -1,3 +1,4 @@
+// Optional browser performance observer for React application metrics.
 const reportWebVitals = onPerfEntry => {
   // Avoid loading the optional metrics package unless the caller requests it.
   if (onPerfEntry && onPerfEntry instanceof Function) {

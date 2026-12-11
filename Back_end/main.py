@@ -1,3 +1,6 @@
+"""FastAPI backend for smartphone catalog, authentication, prediction, and reporting."""
+
+# Cryptographic, HTTP, database, and text-processing standard-library helpers.
 import hashlib
 import hmac
 import io
@@ -13,6 +16,7 @@ from pathlib import Path
 from typing import Literal, Optional
 from urllib.parse import quote_plus
 
+# API framework, request validation, cross-origin middleware, and PDF utilities.
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
 import numpy as np
@@ -105,6 +109,7 @@ app.add_middleware(
 )
 
 def validate_source_dataset(dataset_name, dataset):
+    """Validate a catalog, training, or test dataset before it is used."""
     # Fail at startup rather than serving requests from malformed source data.
     unexpected_columns = set(dataset.columns).difference(EXPECTED_SOURCE_COLUMNS)
     missing_columns = EXPECTED_SOURCE_COLUMNS.difference(dataset.columns)
@@ -163,6 +168,7 @@ if raw_df.drop(columns=[SOURCE_LABEL_COLUMN]).duplicated().any():
 
 def build_api_dataset(source):
     # Add display-friendly fields without changing the model's source columns.
+    """Function build_api_dataset."""
     frame = source.copy()
     frame["Price"] = frame["Price_USD"].map(lambda value: f"${value:.2f}")
     frame["Specification"] = frame["Network_Connectivity"]
@@ -233,6 +239,7 @@ PREDICTION_INPUT_RANGES["price_usd"] = {
 
 @contextlib.contextmanager
 def get_auth_connection():
+    """Open a context-managed SQLite connection for admin authentication."""
     # Give each authentication operation its own SQLite connection.
     connection = sqlite3.connect(AUTH_DATABASE_PATH, timeout=10)
     connection.row_factory = sqlite3.Row
@@ -245,6 +252,7 @@ def get_auth_connection():
 
 @contextlib.contextmanager
 def get_popularity_connection():
+    """Open a context-managed SQLite connection for popularity data."""
     # Keep ratings and popularity separate from admin credentials.
     connection = sqlite3.connect(POPULARITY_DATABASE_PATH, timeout=10)
     try:
@@ -255,6 +263,7 @@ def get_popularity_connection():
 
 
 def initialize_auth_database():
+    """Create the admin account and session tables."""
     with get_auth_connection() as connection:
         connection.execute(
             """
@@ -282,6 +291,7 @@ initialize_auth_database()
 
 
 def initialize_popularity_database():
+    """Create tables used to store phone search interest and ratings."""
     with get_popularity_connection() as connection:
         connection.execute(
             """
@@ -390,6 +400,7 @@ def recommended_shap_contributions(features):
 def adjust_recommendation_probabilities_for_price(
     probabilities, price_benchmark, price
 ):
+    """Reduce the recommended probability proportionally for a high price."""
     # Apply the product's price rule without changing the model's raw probabilities.
     adjusted = np.asarray(probabilities, dtype=float).copy()
     if price <= price_benchmark:
@@ -406,6 +417,7 @@ def adjust_recommendation_probabilities_for_price(
 def catalog_price_benchmark(input_values):
     """Find a median price for similar catalog phones, or use a tier fallback."""
     def parse_flag(value):
+        """Function parse_flag."""
         if str(value).strip().casefold() == "yes":
             return 1.0
         if str(value).strip().casefold() == "no":
@@ -493,12 +505,14 @@ def catalog_price_benchmark(input_values):
 
 
 def format_explanation_value(value):
+    """Convert numeric and text values into compact explanation strings."""
     if isinstance(value, (int, float, np.integer, np.floating)):
         return f"{float(value):.2f}".rstrip("0").rstrip(".")
     return str(value)
 
 
 def evaluate_model(test_data):
+    """Evaluate the fitted model on held-out test rows."""
     # Report standard binary-class metrics against held-out dataset labels.
     test_labels = test_data[LABEL_COLUMN].astype(str)
     test_features = build_model_features(test_data)
@@ -530,6 +544,7 @@ def evaluate_model(test_data):
     )
 
     def format_class_metrics(metrics):
+        """Function format_class_metrics."""
         return {
             metric: round(float(value), 4) if metric != "support" else int(value)
             for metric, value in metrics.items()
@@ -629,6 +644,7 @@ model_metrics = evaluate_model(test_df)
 
 @app.get("/model/metrics")
 def get_model_metrics():
+    """Return model quality, feature importance, and training metrics."""
     # The precision score treats Recommended as the positive class.
     return {
         "model": "RandomForestClassifier",
@@ -651,6 +667,7 @@ def get_model_metrics():
 
 
 def persist_dataset(updated_df):
+    """Write a complete updated catalog atomically to disk."""
     # Replace the catalog only after the complete temporary CSV has been written.
     temporary_path = DATASET_PATH.with_suffix(".tmp")
     source = updated_df.loc[:, SOURCE_DATASET_COLUMNS].copy()
@@ -665,10 +682,12 @@ def persist_dataset(updated_df):
 
 
 def valid_email(email):
+    """Validate the expected email format for admin accounts."""
     return bool(re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email.strip()))
 
 
 def hash_admin_password(password, salt):
+    """Hash an admin password with the module's PBKDF2 settings."""
     # Slow salted hashing makes password guessing more expensive.
     return hashlib.pbkdf2_hmac(
         "sha256", password.encode("utf-8"), salt, PASSWORD_ITERATIONS
@@ -692,6 +711,7 @@ def require_admin(x_admin_token: Optional[str] = Header(default=None)):
 
 
 def create_admin_session(connection):
+    """Create a hashed admin session and return its one-time secret token."""
     # Return the secret token once, but store only its hash in SQLite.
     token = secrets.token_urlsafe(32)
     connection.execute(
@@ -705,17 +725,20 @@ def create_admin_session(connection):
 
 
 class AdminLogin(BaseModel):
+    """Request model for an existing admin sign-in."""
     email: str = Field(min_length=3, max_length=254)
     password: str
 
 
 class AdminSignup(BaseModel):
+    """Request model for registering the first admin account."""
     full_name: str = Field(min_length=2, max_length=120)
     email: str = Field(min_length=3, max_length=254)
     password: str = Field(min_length=8, max_length=256)
 
 
 class AdminPhoneInput(BaseModel):
+    """Validated request fields used to create or update a catalog phone."""
     model: str = Field(min_length=1, max_length=120)
     brand: str = Field(min_length=1, max_length=80)
     series_tier: Literal["Budget", "Mid-Range", "Flagship"]
@@ -737,6 +760,7 @@ class AdminPhoneInput(BaseModel):
 
 
 class NewPhonePredictionInput(BaseModel):
+    """Validated input fields used to predict a newly described phone."""
     model: str = Field(min_length=1, max_length=120)
     brand: str = Field(min_length=1, max_length=80)
     series_tier: Literal["Budget", "Mid-Range", "Flagship"]
@@ -770,6 +794,7 @@ class NewPhonePredictionInput(BaseModel):
 
 
 def prediction_input_consistency_error(input_values):
+    """Check cross-field brand, processor, and price consistency."""
     # Check relationships between fields that independent type checks cannot catch.
     tier = input_values["series_tier"]
     price = float(input_values["price_usd"])
@@ -801,6 +826,7 @@ def prediction_input_consistency_error(input_values):
 
 
 class PhoneSearchInterest(BaseModel):
+    """Search filters submitted by the frontend popularity feature."""
     min_price: Optional[float] = None
     max_price: Optional[float] = None
     ram_gb: Optional[int] = None
@@ -818,12 +844,15 @@ class PhoneSearchInterest(BaseModel):
 
 
 class PhoneRatingInput(BaseModel):
+    """One user rating submitted for a phone."""
     rating: float = Field(ge=0, le=100)
 
 
 def admin_phone_record(phone):
+    """Convert a catalog row into fields accepted by the admin editor."""
     # Convert a catalog row into the clean field names expected by the editor.
     def text_value(column):
+        """Function text_value."""
         value = phone[column]
         return "" if pd.isna(value) else str(value)
 
@@ -855,6 +884,7 @@ def admin_phone_record(phone):
 
 
 def apply_admin_phone(phone, values, phone_id):
+    """Apply admin form values to a catalog row."""
     # Map editable API values back to the catalog's stored column names.
     updated = phone.copy()
     query = quote_plus(
@@ -899,6 +929,7 @@ def apply_admin_phone(phone, values, phone_id):
 
 
 def save_admin_dataset(updated_df):
+    """Persist an edited catalog and refresh the in-memory catalog."""
     # Persist first, then replace the in-memory catalog used by API routes.
     global df
     updated_df["_price_usd"] = price_values(updated_df)
@@ -907,6 +938,7 @@ def save_admin_dataset(updated_df):
 
 
 class PhoneRecommendationInput(BaseModel):
+    """Validated preferences used to search and recommend catalog phones."""
     max_price: Optional[float] = Field(default=None, gt=0)
     model: Optional[str] = Field(default=None, max_length=120)
     ram_gb: Optional[int] = Field(default=None, gt=0, le=1024)
@@ -926,9 +958,11 @@ class PhoneRecommendationInput(BaseModel):
 
 @app.get("/phones/options")
 def get_phone_filter_options():
+    """Function get_phone_filter_options."""
     available_phones = df
 
     def text_options(column):
+        """Function text_options."""
         return sorted(
             value
             for value in available_phones[column].dropna().astype(str).unique()
@@ -936,6 +970,7 @@ def get_phone_filter_options():
         )
 
     def numeric_options(column, integer=True, positive_only=True):
+        """Function numeric_options."""
         values = pd.to_numeric(
             available_phones[column], errors="coerce"
         ).dropna().unique()
@@ -1035,6 +1070,7 @@ def search_phones(
 
 
 def phone_public_record(phone):
+    """Function phone_public_record."""
     storage = phone["Internal_Storage"]
     storage_gb = pd.to_numeric(phone["Storage_GB"], errors="coerce")
     rating = pd.to_numeric(
@@ -1157,6 +1193,7 @@ def rank_phone_matches(preferences, sort="model"):
     reference = df
 
     def numeric_value(frame, preference, column):
+        """Function numeric_value."""
         if preference == "ram_gb":
             if isinstance(frame, pd.Series):
                 return parse_ram_gb(frame[column])
@@ -1253,6 +1290,7 @@ def rank_phone_matches(preferences, sort="model"):
 
 @app.post("/phones/recommendations")
 def recommend_phones(preferences: PhoneRecommendationInput):
+    """Function recommend_phones."""
     preference_data = preferences.model_dump()
     preference_values = {
         key: value
@@ -1332,6 +1370,7 @@ def recommend_phones(preferences: PhoneRecommendationInput):
 
 @app.post("/phones/{phone_id}/recommendation")
 def recommend_phone(phone_id: int, preferences: PhoneRecommendationInput):
+    """Function recommend_phone."""
     phone_rows = df[df["Phone_ID"].astype(str) == str(phone_id)]
     if phone_rows.empty:
         raise HTTPException(status_code=404, detail="Phone not found.")
@@ -1477,6 +1516,7 @@ def predict_new_phone(phone_input: NewPhonePredictionInput):
 
 
 def calculate_preference_match(phone, preferences):
+    """Function calculate_preference_match."""
     numeric_preferences = {
         "ram_gb": "RAM",
         "storage_gb": "Storage_GB",
@@ -1544,6 +1584,7 @@ def calculate_preference_match(phone, preferences):
             )
     return round(sum(scores) / len(scores) * 100, 1) if scores else 100.0
 def fuzzy_text_match(candidate, query):
+    """Function fuzzy_text_match."""
     normalized_candidate = unicodedata.normalize("NFKD", str(candidate)).encode(
         "ascii", "ignore"
     ).decode("ascii").casefold()
@@ -1571,6 +1612,7 @@ def fuzzy_text_match(candidate, query):
 
 
 def pdf_text(value):
+    """Function pdf_text."""
     normalized = unicodedata.normalize("NFKD", str(value)).encode("ascii", "ignore").decode("ascii")
     return normalized.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
 
@@ -1755,6 +1797,7 @@ def export_phone_pdf(
     has_face_unlock: Optional[Literal["Yes", "No", "Not listed"]] = None,
     sort: Literal["model", "price_asc", "price_desc"] = "model",
 ):
+    """Function export_phone_pdf."""
     phones = rank_phone_matches(
         {
             key: value
@@ -1787,6 +1830,7 @@ def export_phone_pdf(
 
 @app.get("/phones/{phone_id}/pdf")
 def export_single_phone_pdf(phone_id: int):
+    """Function export_single_phone_pdf."""
     phone = df
     phone = phone[phone["Phone_ID"].astype(str) == str(phone_id)]
     if phone.empty:
@@ -1802,6 +1846,7 @@ def export_single_phone_pdf(phone_id: int):
 
 @app.post("/phones/search-interest")
 def record_phone_search_interest(data: PhoneSearchInterest):
+    """Function record_phone_search_interest."""
     filters = data.model_dump()
     if not any(value is not None and value != "" for value in filters.values()):
         return {"recorded": 0}
@@ -1820,6 +1865,7 @@ def record_phone_search_interest(data: PhoneSearchInterest):
 
 @app.get("/phones/popular")
 def get_popular_phones(limit: int = Query(default=6, ge=1, le=20)):
+    """Function get_popular_phones."""
     with get_popularity_connection() as connection:
         popularity = connection.execute(
             """
@@ -1872,6 +1918,7 @@ def admin_account_configured():
 
 @app.get("/admin/status")
 def get_admin_status():
+    """Function get_admin_status."""
     return {"configured": admin_account_configured()}
 
 
@@ -1900,6 +1947,7 @@ def admin_signup(data: AdminSignup):
 
 @app.post("/admin/login")
 def admin_login(data: AdminLogin):
+    """Function admin_login."""
     if not valid_email(data.email):
         raise HTTPException(status_code=401, detail="Invalid email or password.")
     with get_auth_connection() as connection:
@@ -1918,6 +1966,7 @@ def admin_login(data: AdminLogin):
 
 @app.post("/admin/logout")
 def admin_logout(_: None = Depends(require_admin), x_admin_token: Optional[str] = Header(default=None)):
+    """Function admin_logout."""
     if x_admin_token:
         token_hash = hashlib.sha256(x_admin_token.encode("utf-8")).hexdigest()
         with get_auth_connection() as connection:
@@ -1927,6 +1976,7 @@ def admin_logout(_: None = Depends(require_admin), x_admin_token: Optional[str] 
 
 @app.get("/admin/phones")
 def list_admin_phones(_: None = Depends(require_admin)):
+    """Function list_admin_phones."""
     phones = df.assign(
         _model_sort=df["Model"].astype(str).str.casefold()
     ).sort_values("_model_sort", kind="stable")
@@ -1943,6 +1993,7 @@ def list_admin_phones(_: None = Depends(require_admin)):
 
 @app.get("/admin/phones/{phone_id}")
 def get_admin_phone(phone_id: int, _: None = Depends(require_admin)):
+    """Function get_admin_phone."""
     matches = df[df["Phone_ID"].astype(str) == str(phone_id)]
     if matches.empty:
         raise HTTPException(status_code=404, detail="Phone not found.")
@@ -1950,6 +2001,7 @@ def get_admin_phone(phone_id: int, _: None = Depends(require_admin)):
 
 
 def ensure_catalog_model_is_independent(model_name, excluded_phone_id=None):
+    """Function ensure_catalog_model_is_independent."""
     normalized_name = normalized_model_group(model_name)
     existing = df
 
@@ -1970,6 +2022,7 @@ def create_admin_phone(
     data: AdminPhoneInput,
     _: None = Depends(require_admin),
 ):
+    """Function create_admin_phone."""
     ensure_catalog_model_is_independent(data.model)
 
     phone_id = int(pd.to_numeric(df["Phone_ID"], errors="coerce").max()) + 1
@@ -1996,6 +2049,7 @@ def update_admin_phone(
     data: AdminPhoneInput,
     _: None = Depends(require_admin),
 ):
+    """Function update_admin_phone."""
     matches = df.index[df["Phone_ID"].astype(str) == str(phone_id)]
     if len(matches) == 0:
         raise HTTPException(status_code=404, detail="Phone not found.")
@@ -2042,6 +2096,7 @@ def update_admin_phone(
 
 @app.delete("/admin/phones/{phone_id}")
 def delete_admin_phone(phone_id: int, _: None = Depends(require_admin)):
+    """Function delete_admin_phone."""
     updated_df = df[df["Phone_ID"].astype(str) != str(phone_id)].copy()
 
     if len(updated_df) == len(df):
@@ -2058,4 +2113,5 @@ def delete_admin_phone(phone_id: int, _: None = Depends(require_admin)):
     return {"deleted": phone_id}
 @app.get("/")
 def home():
+    """Function home."""
     return {"message": "Smartphone AI API is running successfully!"}

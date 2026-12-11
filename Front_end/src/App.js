@@ -1,3 +1,4 @@
+// React state lifecycle helpers, HTTP client, and this application's screen styles.
 import React, { useEffect, useState } from "react";
 import axios from "axios";
 import "./App.css";
@@ -215,12 +216,14 @@ const emptyFilters = {
 };
 
 const getStorageLabel = (phone, notListed) => {
+  // Normalize storage display values while preserving the original numeric fallback.
   const storage = phone.storage == null ? "" : String(phone.storage).trim();
   if (storage && !["unknown", "n/a", "na"].includes(storage.toLowerCase())) return storage;
   return phone.storage_gb > 0 ? `${phone.storage_gb} GB` : notListed;
 };
 
 function App() {
+  // Coordinate catalog search, recommendations, ratings, pagination, and PDF exports.
   // Shared screen state lets the finder and child pages use the same app-level choices.
   const [language, setLanguage] = useState("en");
   const [screen, setScreen] = useState("welcome");
