@@ -5,9 +5,33 @@ import App from "./App";
 jest.mock("axios", () => ({ get: jest.fn(), post: jest.fn() }));
 
 let mockCatalogMaxPrice;
+// Each row is [feature, entered value, global importance, local SHAP effect, price rule].
+const mockExplanationFactors = [
+  ["Price_USD", "299", 6.5, -4.5, true],
+  ["Brand", "Example", 8.2, 1.25],
+  ["Series_Tier", "Mid-Range", 9.1, 0.75],
+  ["Processor", "Snapdragon 7 Gen", 10.4, 0],
+  ["RAM_GB", "8", 5.3, 0],
+  ["Storage_GB", "128", 4.8, 0],
+  ["Battery_mAh", "5000", 3.9, 0],
+  ["Display_Spec", "OLED", 7.5, 0],
+  ["Refresh_Rate_Hz", "120", 6.1, 0],
+  ["Camera_Spec", "50 MP", 8.7, 0],
+  ["OperatingSystem", "Android 15", 7.1, 0],
+  ["Network_Connectivity", "5G, Wi-Fi", 4.4, 0],
+  ["Has_Fingerprint", "Yes", 2.6, 0],
+  ["Has_Face_Unlock", "No", 1.4, 0],
+].map(([feature, value, importance_percentage, shap_contribution_percentage_points, price_adjustment_included = false]) => ({
+  feature,
+  value,
+  importance_percentage,
+  shap_contribution_percentage_points,
+  price_adjustment_included,
+}));
 
 beforeEach(() => {
   mockCatalogMaxPrice = 1943.4;
+  // Return deterministic API responses so these tests focus on UI behavior.
   axios.get.mockImplementation((url) => {
     if (url.endsWith("/admin/status")) {
       return Promise.resolve({ data: { configured: false } });
@@ -148,17 +172,8 @@ beforeEach(() => {
             random_forest_prediction: "Not Recommended",
             random_forest_class_probabilities: { Recommended: 53.8, "Not Recommended": 46.2 },
             class_probabilities: { Recommended: 45, "Not Recommended": 55 },
-            explanation_factors: [{
-              feature: "Price_USD",
-              value: "299",
-              baseline_value: "250",
-              importance_percentage: 6.5,
-              impact_percentage_points: -4.5,
-              price_adjustment_included: true,
-              training_label_recommendation_rate: null,
-              training_label_phone_count: 0,
-              training_label_scope: "exact_value",
-            }],
+            explanation_base_recommended_probability: 47.5,
+            explanation_factors: mockExplanationFactors,
           }
       : url.endsWith("/admin/login")
       ? { access_token: "admin-session-token" }
@@ -258,18 +273,19 @@ test("new-phone prediction explains the Random Forest result and confidence", as
   fireEvent.change(screen.getByLabelText("Price (USD)"), { target: { value: "-1" } });
   expect(screen.getByLabelText("Price (USD)").validity.rangeUnderflow).toBe(true);
   fireEvent.change(screen.getByLabelText("Price (USD)"), { target: { value: "299" } });
-  expect(screen.getByText("Typical Mid-Range phone prices range from USD 180 to 600.")).toBeInTheDocument();
+  expect(screen.queryByText("Typical Mid-Range phone prices range from USD 180 to 600.")).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Fingerprint sensor"), { target: { value: "Yes" } });
   fireEvent.change(screen.getByLabelText("Face unlock"), { target: { value: "No" } });
   fireEvent.click(screen.getByRole("button", { name: "Get recommendation" }));
 
   expect(await screen.findByRole("heading", { name: "Not Recommended" })).toBeInTheDocument();
+  expect(screen.queryByText(/accuracy|precision/i)).not.toBeInTheDocument();
+  expect(axios.get).not.toHaveBeenCalledWith(expect.stringContaining("/model/metrics"));
   expect(screen.getByText("Recommendation confidence: 55%")).toBeInTheDocument();
-  expect(screen.getByText(/Recommended 45% · Not Recommended 55%/)).toBeInTheDocument();
-  expect(screen.getByText("Recommendation probability retained after price adjustment: 83.6%.")).toBeInTheDocument();
-  expect(screen.getByText(/Price \(USD\) = 299 \(overall model importance: 6.5%\) changed the Recommended probability down by 4.5 percentage points compared with the typical training value \(250\), including the price adjustment/)).toBeInTheDocument();
-  expect(screen.getByText(/Each bullet compares one input with its typical training value/)).toBeInTheDocument();
-  expect(screen.getByText(/Random Forest's Recommended probability is multiplied by benchmark price \/ entered price/)).toBeInTheDocument();
+  expect(screen.getByText("SHAP baseline Recommended probability: 47.5%.")).toBeInTheDocument();
+  expect(screen.getByText(/Price \(USD\) \(299\) Lowers the Recommended probability by 4.50 percentage points, including the price adjustment\. Local SHAP contribution; global importance 6.5%\./)).toBeInTheDocument();
+  expect(screen.getByText(/Local SHAP contributions work together with this baseline/)).toBeInTheDocument();
+  expect(document.querySelectorAll(".prediction-explanation li")).toHaveLength(14);
   expect(screen.queryByText(/Random Forest probabilities before price adjustment/)).not.toBeInTheDocument();
   expect(screen.getByText("How the Random Forest works")).toBeInTheDocument();
   expect(screen.queryByText(/closest phones/)).not.toBeInTheDocument();
@@ -315,7 +331,7 @@ test("low-spec prediction results are explained by the Random Forest", async () 
     expect(screen.getByLabelText("Price (USD)")).toHaveAttribute("min", "60");
     expect(screen.getByLabelText("Price (USD)")).toHaveAttribute("max", "10000");
   });
-  expect(screen.getByText(/Supported input ranges/)).toBeInTheDocument();
+  expect(screen.queryByText(/Supported input ranges/)).not.toBeInTheDocument();
   const values = {
     "Phone model": "Low Spec Phone",
     Brand: "Example",
@@ -353,8 +369,9 @@ test("low-spec prediction results are explained by the Random Forest", async () 
   expect(predictionResponse.data).not.toHaveProperty("safeguards_applied");
 
   expect(await screen.findByRole("heading", { name: "Not Recommended" })).toBeInTheDocument();
-  expect(screen.getByText("Random Forest prediction before price adjustment: Not Recommended")).toBeInTheDocument();
-  expect(screen.getByText(/Random Forest's Recommended probability is multiplied by benchmark price \/ entered price/)).toBeInTheDocument();
+  expect(screen.queryByText(/prediction before price adjustment/)).not.toBeInTheDocument();
+  expect(screen.getByText(/SHAP baseline Recommended probability/)).toBeInTheDocument();
+  expect(document.querySelectorAll(".prediction-explanation li")).toHaveLength(14);
   expect(screen.queryByText(/minimum/)).not.toBeInTheDocument();
 });
 

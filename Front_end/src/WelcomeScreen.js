@@ -1,6 +1,7 @@
 import React from "react";
 
 function WelcomeScreen({ language, onContinue, onPredict, onLanguageChange, onAdmin }) {
+  // Keep this screen presentational; App owns navigation and language state.
   const isAmharic = language === "am";
 
   return (

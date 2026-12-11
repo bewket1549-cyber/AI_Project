@@ -1,4 +1,5 @@
 const reportWebVitals = onPerfEntry => {
+  // Avoid loading the optional metrics package unless the caller requests it.
   if (onPerfEntry && onPerfEntry instanceof Function) {
     import('web-vitals').then(({ getCLS, getFID, getFCP, getLCP, getTTFB }) => {
       getCLS(onPerfEntry);

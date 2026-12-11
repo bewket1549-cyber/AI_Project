@@ -17,11 +17,13 @@ else:
     )
 
 
+# Keep the source and generated CSV paths beside this script.
 BACKEND_DIR = Path(__file__).resolve().parent
 SOURCE_PATH = BACKEND_DIR / "Smartphone_Full_Dataset.csv"
 CATALOG_PATH = BACKEND_DIR / "SmartphoneDataset_Catalog_Clean.csv"
 TRAINING_PATH = BACKEND_DIR / "SmartphoneDataset_Training_Clean.csv"
 TEST_PATH = BACKEND_DIR / "SmartphoneDataset_Test.csv"
+# These sets define the allowed source data and fields checked as numbers.
 ID_COLUMN = "Phone_ID"
 NUMERIC_FEATURES = {
     "Price_USD",
@@ -33,6 +35,7 @@ NUMERIC_FEATURES = {
     "Has_Fingerprint",
     "Has_Face_Unlock",
 }
+# Keep only fields that belong in the clean catalog/model dataset files.
 DATASET_COLUMNS = (
     ID_COLUMN,
     "Model",
@@ -50,6 +53,8 @@ REMOVED_SOURCE_COLUMNS = {
 
 
 def clean_source():
+    """Load the source CSV and stop if its schema or values are invalid."""
+    # Validate the source schema and values before writing any split files.
     source = pd.read_csv(SOURCE_PATH)
     missing_columns = set(DATASET_COLUMNS).difference(source.columns)
     if missing_columns:
@@ -66,6 +71,7 @@ def clean_source():
         )
     source = source.loc[:, DATASET_COLUMNS].copy()
 
+    # IDs must be whole, unique numbers so the later split can be checked.
     source[ID_COLUMN] = pd.to_numeric(source[ID_COLUMN], errors="coerce")
     if (
         source[ID_COLUMN].isna().any()
@@ -75,6 +81,7 @@ def clean_source():
         raise ValueError("Phone_ID values must be unique integers.")
     source[ID_COLUMN] = source[ID_COLUMN].astype(int)
 
+    # Reject bad numeric inputs and labels instead of silently filling them.
     for column in NUMERIC_FEATURES | {SOURCE_LABEL_COLUMN}:
         source[column] = pd.to_numeric(source[column], errors="coerce")
         if source[column].isna().any():
@@ -96,6 +103,8 @@ def clean_source():
 
 
 def split_training_test(source):
+    """Make a repeatable, label-balanced split and verify phone IDs do not overlap."""
+    # Stratification preserves label proportions; the fixed seed makes the split repeatable.
     training, test = train_test_split(
         source,
         test_size=int(len(source) * 0.2),
@@ -112,12 +121,15 @@ def split_training_test(source):
 
 
 def write_datasets(training, test, catalog):
+    """Write all derived CSVs using temporary files before replacing outputs."""
+    # Stage all CSVs before replacing their destinations to avoid partial writes.
     output_frames = (
         (TRAINING_PATH, training),
         (TEST_PATH, test),
         (CATALOG_PATH, catalog),
     )
     temporary_paths = []
+    # Write every temporary file first so an early write error leaves old files intact.
     for dataset_path, frame in output_frames:
         if dataset_path.exists():
             try:
@@ -136,6 +148,8 @@ def write_datasets(training, test, catalog):
 
 
 def prepare_datasets():
+    """Run source checks, split records, then write catalog and model datasets."""
+    # Keep catalog, training, and held-out test outputs derived from one clean source.
     catalog = clean_source()
     training, test = split_training_test(catalog)
     write_datasets(training, test, catalog)

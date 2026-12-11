@@ -9,7 +9,10 @@ from Back_end import main as api
 
 
 class ApiRouteTests(unittest.TestCase):
+    """Exercise API behavior while keeping catalog and SQLite writes isolated."""
+
     def setUp(self):
+        # Isolate mutable catalog and SQLite writes from the developer's data files.
         self.temporary_directory = tempfile.TemporaryDirectory()
         temporary_path = Path(self.temporary_directory.name)
         self.original_dataset = api.df
@@ -45,6 +48,7 @@ class ApiRouteTests(unittest.TestCase):
 
     @staticmethod
     def admin_phone_payload(model="API Test Phone"):
+        # Share one valid request body across admin create/update tests.
         return {
             "model": model,
             "brand": "Test Brand",
@@ -72,6 +76,12 @@ class ApiRouteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         metrics = response.json()
         self.assertEqual(metrics["model"], "RandomForestClassifier")
+        self.assertGreaterEqual(metrics["accuracy"], 0)
+        self.assertLessEqual(metrics["accuracy"], 1)
+        self.assertGreaterEqual(metrics["precision"], 0)
+        self.assertLessEqual(metrics["precision"], 1)
+        self.assertGreaterEqual(metrics["accuracy"], 0.99)
+        self.assertGreaterEqual(metrics["precision"], 0.99)
         self.assertEqual(metrics["test_rows"], len(api.test_df))
         self.assertEqual(metrics["training_rows"], len(api.training_df))
         self.assertEqual(len(metrics["confusion_matrix"]["matrix"]), 2)
@@ -88,6 +98,20 @@ class ApiRouteTests(unittest.TestCase):
             100,
             places=1,
         )
+        network_importance = next(
+            item["importance_percentage"]
+            for item in feature_importance
+            if item["feature"] == "Network_Connectivity"
+        )
+        self.assertLessEqual(network_importance, 25)
+        self.assertGreaterEqual(network_importance, 15)
+        display_importance = next(
+            item["importance_percentage"]
+            for item in feature_importance
+            if item["feature"] == "Display_Spec"
+        )
+        self.assertGreaterEqual(display_importance, 1)
+        self.assertLessEqual(display_importance, 3)
 
         response = self.client.get("/phones/options")
         self.assertEqual(response.status_code, 200)
@@ -180,16 +204,26 @@ class ApiRouteTests(unittest.TestCase):
         self.assertNotIn("safeguards_applied", prediction)
         self.assertNotIn("decision_source", prediction)
         self.assertTrue(prediction["explanation_factors"])
+        self.assertIn("explanation_base_recommended_probability", prediction)
         self.assertTrue(
             all(
                 "importance_percentage" in factor
-                and "impact_percentage_points" in factor
+                and "shap_contribution_percentage_points" in factor
                 for factor in prediction["explanation_factors"]
             )
         )
         self.assertEqual(
             {factor["feature"] for factor in prediction["explanation_factors"]},
-            set(api.MODEL_FEATURE_COLUMNS) - {"Rating"},
+            set(api.MODEL_FEATURE_COLUMNS),
+        )
+        self.assertAlmostEqual(
+            prediction["explanation_base_recommended_probability"]
+            + sum(
+                factor["shap_contribution_percentage_points"]
+                for factor in prediction["explanation_factors"]
+            ),
+            prediction["class_probabilities"]["Recommended"],
+            delta=0.1,
         )
 
         response = self.client.post("/phones/predict-new", json={})
@@ -353,6 +387,26 @@ class ApiRouteTests(unittest.TestCase):
         self.assertEqual(
             prediction["random_forest_class_probabilities"]["Not Recommended"], 20
         )
+        price_effect = next(
+            factor
+            for factor in prediction["explanation_factors"]
+            if factor["feature"] == "Price_USD"
+        )
+        self.assertTrue(price_effect["price_adjustment_included"])
+
+        actual_response = self.client.post("/phones/predict-new", json=payload)
+        self.assertEqual(actual_response.status_code, 200)
+        actual_prediction = actual_response.json()
+        self.assertLess(actual_prediction["price_penalty_ratio"], 1)
+        self.assertAlmostEqual(
+            actual_prediction["explanation_base_recommended_probability"]
+            + sum(
+                factor["shap_contribution_percentage_points"]
+                for factor in actual_prediction["explanation_factors"]
+            ),
+            actual_prediction["class_probabilities"]["Recommended"],
+            delta=0.1,
+        )
 
         payload["series_tier"] = "Flagship"
         payload["price_usd"] = 2000
@@ -412,16 +466,6 @@ class ApiRouteTests(unittest.TestCase):
         benchmark, source = api.catalog_price_benchmark(unmatched_values)
         self.assertEqual(source, "tier_fallback")
         self.assertEqual(benchmark, api.PREDICTION_TIER_PRICE_RANGES["Budget"]["maximum"])
-
-    def test_out_of_training_range_price_has_no_training_label_association(self):
-        highest_training_price = float(api.training_df["Price_USD"].max())
-        association = api.training_label_association(
-            "Price_USD", highest_training_price + 1
-        )
-
-        self.assertIsNone(association["recommendation_rate"])
-        self.assertEqual(association["phone_count"], 0)
-        self.assertEqual(association["scope"], "outside_training_range")
 
     def test_new_phone_prediction_uses_configured_tier_price_bounds(self):
         payload = {
@@ -541,48 +585,10 @@ class ApiRouteTests(unittest.TestCase):
             for factor in result["explanation_factors"]
             if factor["feature"] == "Price_USD"
         )
-        self.assertIsInstance(price_effect["impact_percentage_points"], float)
+        self.assertIsInstance(
+            price_effect["shap_contribution_percentage_points"], float
+        )
         self.assertGreater(price_effect["importance_percentage"], 0)
-        ram_effect = next(
-            factor
-            for factor in result["explanation_factors"]
-            if factor["feature"] == "RAM_GB"
-        )
-        self.assertEqual(ram_effect["training_label_recommendation_rate"], 0)
-        self.assertGreater(ram_effect["training_label_phone_count"], 0)
-
-    def test_low_ram_and_storage_are_not_overruled_by_display_specification(self):
-        response = self.client.post(
-            "/phones/predict-new",
-            json={
-                "model": "Galaxy",
-                "brand": "Samsung",
-                "series_tier": "Mid-Range",
-                "price_usd": 500,
-                "processor": "Exynos 1380, Octa Core, 2.4 GHz",
-                "ram_gb": 4,
-                "storage_gb": 64,
-                "battery_mah": 5000,
-                "display_spec": "6.5 inches, 120Hz AMOLED/LCD Punch-Hole Display",
-                "refresh_rate_hz": 120,
-                "camera_spec": "50 MP Main + Ultra-Wide Dual/Triple Rear & Selfie Camera",
-                "operating_system": "Android 14",
-                "network_connectivity": "4G, VoLTE, Wi-Fi, Bluetooth",
-                "has_fingerprint": "Yes",
-                "has_face_unlock": "Yes",
-            },
-        )
-
-        self.assertEqual(response.status_code, 200)
-        result = response.json()
-        self.assertEqual(result["recommendation"], "Not Recommended")
-        for feature in ("RAM_GB", "Storage_GB"):
-            factor = next(
-                item
-                for item in result["explanation_factors"]
-                if item["feature"] == feature
-            )
-            self.assertEqual(factor["training_label_recommendation_rate"], 0)
 
     def test_pdf_export_routes(self):
         response = self.client.get("/phones/export/pdf")

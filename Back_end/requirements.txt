@@ -1,0 +1,7 @@
+fastapi
+httpx
+numpy
+pandas
+scikit-learn
+shap
+uvicorn

@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useState } from "react";
 import axios from "axios";
 
+// Use the configured backend URL, with localhost for development.
 const API_URL = process.env.REACT_APP_API_URL || "http://127.0.0.1:8000";
+// Defaults used when the admin starts a new catalog record.
 const emptyPhone = {
   model: "",
   brand: "",
@@ -23,6 +25,7 @@ const emptyPhone = {
   gif_search_url: "",
 };
 
+// Each tuple maps a catalog field to its label, input type, and required status.
 const fields = [
   ["model", "model", "text", true],
   ["brand", "brand", "text", true],
@@ -42,6 +45,7 @@ const fields = [
   ["gif_search_url", "gifUrl", "text", false],
 ];
 
+// Link each editor field to its matching suggestion list from the API.
 const datasetOptionsByField = {
   model: "models",
   brand: "brands",
@@ -63,6 +67,7 @@ const seriesTierExamples = {
   Flagship: "Galaxy S/Ultra, iPhone Pro Max, Xiaomi Ultra",
 };
 
+// Keep sign-in, signup, and catalog-editor messages in both supported languages.
 const adminTranslations = {
   en: {
     language: "Language",
@@ -218,6 +223,7 @@ function AdminPanel({
   options = {},
 }) {
   const text = adminTranslations[language];
+  // Use backend-provided yes/no values for the two sensor fields.
   const sensorChoices = [
     ["has_fingerprint", text.hasFingerprint, options.has_fingerprint || []],
     ["has_face_unlock", text.hasFaceUnlock, options.has_face_unlock || []],
@@ -238,6 +244,7 @@ function AdminPanel({
 
   useEffect(() => {
     let active = true;
+    // The backend decides whether the first visit should create or sign into the single admin.
     axios.get(`${API_URL}/admin/status`)
       .then((response) => {
         if (!active) return;
@@ -259,6 +266,7 @@ function AdminPanel({
   useEffect(() => {
     if (!adminToken) return undefined;
     let active = true;
+    // Admin catalog requests include the in-memory session token.
     axios.get(`${API_URL}/admin/phones`, {
       headers: { "X-Admin-Token": adminToken },
     })
@@ -273,6 +281,7 @@ function AdminPanel({
     };
   }, [adminToken, language]);
 
+  // Search model names by tokens and small spelling differences, then sort them.
   const sortedPhones = useMemo(() => {
     const query = filter.trim().toLowerCase();
     const queryTokens = query.split(/[^a-z0-9]+/).filter(Boolean);
@@ -311,6 +320,7 @@ function AdminPanel({
     setNotice("");
   };
 
+  // Load a selected catalog record into the editable form.
   const selectPhone = async (event) => {
     const phoneId = event.target.value;
     setSelectedPhoneId(phoneId);
@@ -339,6 +349,7 @@ function AdminPanel({
     }
   };
 
+  // Create the first admin, then move to sign-in; reset is a separate operation.
   const signUp = async (event) => {
     event.preventDefault();
     if (password !== confirmPassword) {
@@ -366,6 +377,7 @@ function AdminPanel({
     }
   };
 
+  // Exchange admin credentials for the session token held by the parent app.
   const signIn = async (event) => {
     event.preventDefault();
     setBusy(true);
@@ -381,11 +393,13 @@ function AdminPanel({
     }
   };
 
+  // Use the selected ID to choose between creating a phone and updating one.
   const savePhone = async (event) => {
     event.preventDefault();
     setBusy(true);
     setError("");
     setNotice("");
+    // Convert number inputs from browser text to numbers before sending the phone.
     const payload = {
       ...form,
       price_usd: Number(form.price_usd),
@@ -420,6 +434,7 @@ function AdminPanel({
     }
   };
 
+  // Confirm before deleting, then refresh both the editor and finder catalog.
   const deletePhone = async () => {
     if (!selectedPhoneId || !window.confirm(text.confirmDelete)) return;
     setBusy(true);
@@ -556,6 +571,7 @@ function AdminPanel({
                   {busy ? text.wait : authMode === "signup" ? text.signup : text.signin}
                 </button>
               </form>
+              {/* Only offer the signup/sign-in switch before an admin exists. */}
               {accountConfigured === false && (
                 <p className="admin-auth-switch">
                   {authMode === "signup" ? text.alreadyAccount : text.needAccount}

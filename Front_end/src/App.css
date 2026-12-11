@@ -11,6 +11,7 @@
   --coral: #e27a5d;
 }
 
+/* Recommendation dialog and badge treatments. */
 .phone-recommendation-button {
   width: 100%;
   min-height: 36px;
@@ -616,6 +617,7 @@
   background: #f8faf7;
 }
 
+/* Keep the prediction summary compact; details remain available on demand. */
 .prediction-explanation h3 {
   margin: 0 0 10px;
   color: var(--green-dark);

@@ -5,9 +5,12 @@ import AdminPanel from "./AdminPanel";
 import WelcomeScreen from "./WelcomeScreen";
 import PredictionPage from "./PredictionPage";
 
+// Allow deployment to point the browser at a backend other than the local default.
 const API_URL = process.env.REACT_APP_API_URL || "http://127.0.0.1:8000";
+// Keep finder requests to a steady page size; more phones load on demand.
 const PAGE_SIZE = 24;
 
+// Keep the finder text in one place so the same screen can switch languages.
 const translations = {
   en: {
     eyebrow: "SMARTPHONE FINDER",
@@ -195,6 +198,7 @@ const translations = {
   },
 };
 
+// A blank value means that the finder should not filter on that field.
 const emptyFilters = {
   model: "",
   ram_gb: "",
@@ -217,6 +221,7 @@ const getStorageLabel = (phone, notListed) => {
 };
 
 function App() {
+  // Shared screen state lets the finder and child pages use the same app-level choices.
   const [language, setLanguage] = useState("en");
   const [screen, setScreen] = useState("welcome");
   const [adminToken, setAdminToken] = useState("");
@@ -264,6 +269,7 @@ function App() {
 
   useEffect(() => {
     let active = true;
+    // Hydrate the finder from one consistent set of catalog endpoints.
     Promise.all([
       axios.get(`${API_URL}/phones/options`),
       axios.get(`${API_URL}/phones`, { params: { limit: PAGE_SIZE, offset: 0 } }),
@@ -291,6 +297,7 @@ function App() {
     setFilters({ ...filters, [event.target.name]: event.target.value });
   };
 
+  // Reload shared catalog data after an admin changes the catalog.
   const refreshPhoneOptions = async () => {
     const [optionsResponse, phonesResponse, popularResponse] = await Promise.all([
       axios.get(`${API_URL}/phones/options`),
@@ -303,6 +310,7 @@ function App() {
     setPopularPhones(popularResponse.data.items);
   };
 
+  // Add paging values and omit blank filters before sending a request.
   const requestParams = (values, offset = 0) => {
     const params = { limit: PAGE_SIZE, offset };
     Object.entries(values).forEach(([key, value]) => {
@@ -315,6 +323,7 @@ function App() {
     Object.entries(values).filter(([, value]) => value !== "")
   );
 
+  // Sorting changes display order, so do not send it as a phone preference.
   const recommendationPreferences = () => {
     const preferences = { ...activeSearchParams };
     delete preferences.sort;
@@ -336,6 +345,7 @@ function App() {
       setPhones(response.data.items);
       setTotal(response.data.total);
       setPopularityError(false);
+      // Popularity is a separate aggregate update; don't discard successful results if it fails.
       const interestParams = Object.fromEntries(
         Object.entries(params).filter(([key]) => key !== "sort")
       );
@@ -357,6 +367,7 @@ function App() {
     }
   };
 
+  // Reset both the visible inputs and the results to the unfiltered catalog.
   const clearFilters = () => {
     setFilters({ ...emptyFilters });
     searchPhones(null, emptyFilters);
@@ -380,6 +391,7 @@ function App() {
     searchPhones(null, nextFilters, "price_desc");
   };
 
+  // Ask the backend for a recommendation using the current search preferences.
   const getPhoneRecommendation = async (phone) => {
     setRecommendationPhone(phone);
     setRecommendationDetails(null);
@@ -404,6 +416,7 @@ function App() {
     setRecommendationDetailsError(false);
   };
 
+  // Save a rating, then update only that phone's displayed average.
   const submitPhoneRating = async (event, phone) => {
     event.preventDefault();
     const phoneId = phone.phone_id;
@@ -427,6 +440,7 @@ function App() {
     }
   };
 
+  // Request the next page using the current search and append it to the list.
   const loadMore = async () => {
     setLoadingMore(true);
     setError(false);
@@ -455,6 +469,7 @@ function App() {
         }
       );
       const url = window.URL.createObjectURL(response.data);
+      // Trigger a browser download without retaining the temporary object URL.
       const link = document.createElement("a");
       link.href = url;
       link.download = phone

@@ -17,6 +17,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
 import numpy as np
 import pandas as pd
+import shap
 from pydantic import BaseModel, Field
 from sklearn.metrics import (
     accuracy_score,
@@ -38,8 +39,8 @@ if __package__:
         LINK_COLUMNS,
         LABEL_COLUMN,
         MODEL_FEATURE_COLUMNS,
-        MODEL_NUMERIC_FEATURES,
         SOURCE_LABEL_COLUMN,
+        aggregate_feature_contributions,
         build_classifier,
         build_model_features,
         feature_importance_weights,
@@ -52,8 +53,8 @@ else:
         LINK_COLUMNS,
         LABEL_COLUMN,
         MODEL_FEATURE_COLUMNS,
-        MODEL_NUMERIC_FEATURES,
         SOURCE_LABEL_COLUMN,
+        aggregate_feature_contributions,
         build_classifier,
         build_model_features,
         feature_importance_weights,
@@ -63,8 +64,10 @@ else:
     )
 
 app = FastAPI(title="Smartphone Recommendation API")
+# Values used to display the current price conversion in the frontend.
 INR_TO_USD_RATE = 0.010513
 EXCHANGE_RATE_DATE = "2026-10-27"
+# Keep datasets and local SQLite files beside this backend module.
 DATASET_PATH = Path(__file__).with_name("SmartphoneDataset_Catalog_Clean.csv")
 TRAINING_DATASET_PATH = Path(__file__).with_name(
     "SmartphoneDataset_Training_Clean.csv"
@@ -72,10 +75,13 @@ TRAINING_DATASET_PATH = Path(__file__).with_name(
 TEST_DATASET_PATH = Path(__file__).with_name("SmartphoneDataset_Test.csv")
 AUTH_DATABASE_PATH = Path(__file__).with_name("admin_auth.sqlite3")
 POPULARITY_DATABASE_PATH = Path(__file__).with_name("phone_popularity.sqlite3")
+# Admin sessions last eight hours; password hashing repeats the work many times.
 SESSION_TTL_SECONDS = 8 * 60 * 60
 PASSWORD_ITERATIONS = 310_000
+# Bounds used by approximate search and new-phone input validation.
 TEXT_SEARCH_THRESHOLD = 0.72
 PREDICTION_MAX_PRICE_USD = 10_000.0
+# Match the CSV column names used throughout preprocessing and API responses.
 ID_COLUMN = "Phone_ID"
 SOURCE_DATASET_COLUMNS = (
     ID_COLUMN,
@@ -89,7 +95,7 @@ EXPECTED_SOURCE_COLUMNS = {
     *SOURCE_DATASET_COLUMNS,
 }
 
-# Enable CORS for React Frontend
+# Development CORS setup; restrict allowed origins before public deployment.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -99,6 +105,7 @@ app.add_middleware(
 )
 
 def validate_source_dataset(dataset_name, dataset):
+    # Fail at startup rather than serving requests from malformed source data.
     unexpected_columns = set(dataset.columns).difference(EXPECTED_SOURCE_COLUMNS)
     missing_columns = EXPECTED_SOURCE_COLUMNS.difference(dataset.columns)
     if unexpected_columns:
@@ -138,6 +145,7 @@ def validate_source_dataset(dataset_name, dataset):
 
 
 raw_df = pd.read_csv(DATASET_PATH)
+# Training and evaluation stay separate; the test set is never fitted to the model.
 raw_training_df = pd.read_csv(TRAINING_DATASET_PATH)
 raw_test_df = pd.read_csv(TEST_DATASET_PATH)
 for dataset_name, dataset in (
@@ -154,6 +162,7 @@ if raw_df.drop(columns=[SOURCE_LABEL_COLUMN]).duplicated().any():
 
 
 def build_api_dataset(source):
+    # Add display-friendly fields without changing the model's source columns.
     frame = source.copy()
     frame["Price"] = frame["Price_USD"].map(lambda value: f"${value:.2f}")
     frame["Specification"] = frame["Network_Connectivity"]
@@ -207,6 +216,7 @@ PREDICTION_INPUT_RANGES = {
         ("refresh_rate_hz", "Refresh_Rate_Hz"),
     )
 }
+# Typical price limits are used for warnings and as a fallback comparison price.
 PREDICTION_TIER_PRICE_RANGES = {
     "Budget": {"minimum": 60.0, "maximum": 175.0},
     "Mid-Range": {"minimum": 180.0, "maximum": 600.0},
@@ -223,6 +233,7 @@ PREDICTION_INPUT_RANGES["price_usd"] = {
 
 @contextlib.contextmanager
 def get_auth_connection():
+    # Give each authentication operation its own SQLite connection.
     connection = sqlite3.connect(AUTH_DATABASE_PATH, timeout=10)
     connection.row_factory = sqlite3.Row
     try:
@@ -234,6 +245,7 @@ def get_auth_connection():
 
 @contextlib.contextmanager
 def get_popularity_connection():
+    # Keep ratings and popularity separate from admin credentials.
     connection = sqlite3.connect(POPULARITY_DATABASE_PATH, timeout=10)
     try:
         with connection:
@@ -292,7 +304,7 @@ def initialize_popularity_database():
 
 initialize_popularity_database()
 
-
+# Fit once at startup and reuse the same classifier for API requests.
 model = build_classifier(training_df)
 model_feature_importance = feature_importance_weights(model)
 model_feature_importance_by_name = {
@@ -300,28 +312,85 @@ model_feature_importance_by_name = {
     for item in model_feature_importance
 }
 training_model_features = build_model_features(training_df)
-explanation_baselines = {}
-for feature in MODEL_FEATURE_COLUMNS:
-    if feature in MODEL_NUMERIC_FEATURES:
-        explanation_baselines[feature] = float(
-            training_model_features[feature].median()
-        )
-    else:
-        explanation_baselines[feature] = training_model_features[
-            feature
-        ].mode().iloc[0]
+transformed_training_features = model.named_steps[
+    "preprocessing"
+].transform(training_model_features)
+background_count = min(100, len(training_model_features))
+background_positions = np.linspace(
+    0, len(training_model_features) - 1, background_count, dtype=int
+)
+explanation_background = transformed_training_features[background_positions]
+if hasattr(explanation_background, "toarray"):
+    explanation_background = explanation_background.toarray()
+model_explainer = shap.TreeExplainer(
+    model.named_steps["classifier"],
+    data=explanation_background,
+    feature_perturbation="interventional",
+    model_output="probability",
+)
 
 
 def recommendation_decision(features):
+    """Return the winning class, its confidence, and both class probabilities."""
     probabilities = model.predict_proba(features)[0]
     prediction = str(model.classes_[int(probabilities.argmax())])
     confidence = float(probabilities.max() * 100)
     return prediction, confidence, probabilities
 
 
+def recommended_shap_contributions(features):
+    """Explain one phone's Recommended probability and return its SHAP baseline."""
+    transformed_features = model.named_steps["preprocessing"].transform(features)
+    if hasattr(transformed_features, "toarray"):
+        transformed_features = transformed_features.toarray()
+    shap_values = model_explainer.shap_values(transformed_features)
+    recommended_index = list(model.classes_).index("Recommended")
+    feature_count = transformed_features.shape[1]
+
+    # SHAP versions can return class values as either a list or an array.
+    if isinstance(shap_values, list):
+        selected_values = np.asarray(shap_values[recommended_index], dtype=float)
+        if selected_values.ndim != 2 or selected_values.shape[0] != 1:
+            raise ValueError("Unexpected SHAP output shape for the recommendation.")
+        selected_values = selected_values[0]
+    else:
+        values = np.asarray(shap_values, dtype=float)
+        if values.ndim == 3 and values.shape[0] == 1:
+            selected_values = values[0, :, recommended_index]
+        elif (
+            values.ndim == 3
+            and values.shape[0] == len(model.classes_)
+            and values.shape[1] == 1
+        ):
+            selected_values = values[recommended_index, 0, :]
+        elif values.ndim == 2 and values.shape[0] == 1:
+            selected_values = values[0]
+        else:
+            raise ValueError("Unexpected SHAP output shape for the recommendation.")
+
+    if len(selected_values) != feature_count:
+        raise ValueError("SHAP output does not match the transformed model features.")
+
+    expected_values = np.asarray(model_explainer.expected_value, dtype=float).reshape(-1)
+    if len(expected_values) == len(model.classes_):
+        expected_recommended_probability = float(
+            expected_values[recommended_index]
+        )
+    elif len(expected_values) == 1:
+        expected_recommended_probability = float(expected_values[0])
+    else:
+        raise ValueError("Unexpected SHAP expected-value shape.")
+
+    return (
+        aggregate_feature_contributions(model, selected_values),
+        expected_recommended_probability,
+    )
+
+
 def adjust_recommendation_probabilities_for_price(
     probabilities, price_benchmark, price
 ):
+    # Apply the product's price rule without changing the model's raw probabilities.
     adjusted = np.asarray(probabilities, dtype=float).copy()
     if price <= price_benchmark:
         return adjusted
@@ -335,6 +404,7 @@ def adjust_recommendation_probabilities_for_price(
 
 
 def catalog_price_benchmark(input_values):
+    """Find a median price for similar catalog phones, or use a tier fallback."""
     def parse_flag(value):
         if str(value).strip().casefold() == "yes":
             return 1.0
@@ -342,6 +412,7 @@ def catalog_price_benchmark(input_values):
             return 0.0
         return np.nan
 
+    # Compare number fields by distance and text fields by simple similarity.
     numeric_features = {
         "ram_gb": ("RAM_GB", parse_ram_gb),
         "storage_gb": ("Storage_GB", float),
@@ -378,6 +449,7 @@ def catalog_price_benchmark(input_values):
                 1.0,
             )
     scores = []
+    # Score each catalog phone against the submitted feature values.
     for _, phone in df.iterrows():
         feature_scores = []
         for field, (column, parse_value) in numeric_features.items():
@@ -408,6 +480,7 @@ def catalog_price_benchmark(input_values):
         scores.append((sum(feature_scores) / len(feature_scores), float(phone["_price_usd"])))
 
     scores.sort(key=lambda item: item[0], reverse=True)
+    # Use up to five close phones; otherwise the caller receives a tier fallback.
     if scores and scores[0][0] >= 0.55:
         comparable_prices = [price for score, price in scores[:5] if score >= 0.55]
         if comparable_prices:
@@ -425,61 +498,8 @@ def format_explanation_value(value):
     return str(value)
 
 
-def training_label_association(feature, value):
-    observed_values = training_df[feature]
-    if feature == "Price_USD":
-        numeric_values = pd.to_numeric(observed_values, errors="raise")
-        if float(value) < float(numeric_values.min()) or float(value) > float(
-            numeric_values.max()
-        ):
-            return {
-                "recommendation_rate": None,
-                "phone_count": 0,
-                "scope": "outside_training_range",
-            }
-        bin_edges = np.unique(
-            np.quantile(numeric_values, np.linspace(0, 1, 6))
-        )
-        training_bins = np.searchsorted(
-            bin_edges[1:-1], numeric_values.to_numpy(), side="right"
-        )
-        value_bin = int(
-            np.searchsorted(bin_edges[1:-1], float(value), side="right")
-        )
-        matched_labels = training_df.loc[
-            training_bins == value_bin, SOURCE_LABEL_COLUMN
-        ]
-        scope = "price_band"
-    elif feature in MODEL_NUMERIC_FEATURES:
-        comparable_value = value
-        if feature in {"Has_Fingerprint", "Has_Face_Unlock"}:
-            comparable_value = "Yes" if float(value) == 1 else "No"
-        matched = observed_values.eq(comparable_value)
-        matched_labels = training_df.loc[matched, SOURCE_LABEL_COLUMN]
-        scope = "exact_value"
-    else:
-        normalized_values = observed_values.fillna("").astype(str).str.casefold()
-        matched = normalized_values.eq(str(value).casefold())
-        matched_labels = training_df.loc[matched, SOURCE_LABEL_COLUMN]
-        scope = "exact_value"
-
-    if matched_labels.empty:
-        return {
-            "recommendation_rate": None,
-            "phone_count": 0,
-            "scope": scope,
-        }
-    return {
-        "recommendation_rate": round(
-            float(pd.to_numeric(matched_labels, errors="raise").mean()) * 100,
-            1,
-        ),
-        "phone_count": int(len(matched_labels)),
-        "scope": scope,
-    }
-
-
 def evaluate_model(test_data):
+    # Report standard binary-class metrics against held-out dataset labels.
     test_labels = test_data[LABEL_COLUMN].astype(str)
     test_features = build_model_features(test_data)
     test_predictions = model.predict(test_features)
@@ -609,6 +629,7 @@ model_metrics = evaluate_model(test_df)
 
 @app.get("/model/metrics")
 def get_model_metrics():
+    # The precision score treats Recommended as the positive class.
     return {
         "model": "RandomForestClassifier",
         "text_features": (
@@ -630,6 +651,7 @@ def get_model_metrics():
 
 
 def persist_dataset(updated_df):
+    # Replace the catalog only after the complete temporary CSV has been written.
     temporary_path = DATASET_PATH.with_suffix(".tmp")
     source = updated_df.loc[:, SOURCE_DATASET_COLUMNS].copy()
     for column in ("Has_Fingerprint", "Has_Face_Unlock"):
@@ -647,12 +669,14 @@ def valid_email(email):
 
 
 def hash_admin_password(password, salt):
+    # Slow salted hashing makes password guessing more expensive.
     return hashlib.pbkdf2_hmac(
         "sha256", password.encode("utf-8"), salt, PASSWORD_ITERATIONS
     )
 
 
 def require_admin(x_admin_token: Optional[str] = Header(default=None)):
+    """Allow a protected admin request only when its session token is still valid."""
     if not x_admin_token:
         raise HTTPException(status_code=401, detail="Admin sign-in is required.")
     token_hash = hashlib.sha256(x_admin_token.encode("utf-8")).hexdigest()
@@ -668,6 +692,7 @@ def require_admin(x_admin_token: Optional[str] = Header(default=None)):
 
 
 def create_admin_session(connection):
+    # Return the secret token once, but store only its hash in SQLite.
     token = secrets.token_urlsafe(32)
     connection.execute(
         "INSERT INTO admin_sessions (token_hash, expires_at) VALUES (?, ?)",
@@ -745,6 +770,7 @@ class NewPhonePredictionInput(BaseModel):
 
 
 def prediction_input_consistency_error(input_values):
+    # Check relationships between fields that independent type checks cannot catch.
     tier = input_values["series_tier"]
     price = float(input_values["price_usd"])
     tier_price_range = PREDICTION_TIER_PRICE_RANGES[tier]
@@ -796,6 +822,7 @@ class PhoneRatingInput(BaseModel):
 
 
 def admin_phone_record(phone):
+    # Convert a catalog row into the clean field names expected by the editor.
     def text_value(column):
         value = phone[column]
         return "" if pd.isna(value) else str(value)
@@ -828,6 +855,7 @@ def admin_phone_record(phone):
 
 
 def apply_admin_phone(phone, values, phone_id):
+    # Map editable API values back to the catalog's stored column names.
     updated = phone.copy()
     query = quote_plus(
         f'{values["model"]} {values["ram_gb"]}GB RAM {values["storage_gb"]}GB storage'
@@ -871,6 +899,7 @@ def apply_admin_phone(phone, values, phone_id):
 
 
 def save_admin_dataset(updated_df):
+    # Persist first, then replace the in-memory catalog used by API routes.
     global df
     updated_df["_price_usd"] = price_values(updated_df)
     persist_dataset(updated_df)
@@ -970,6 +999,7 @@ def search_phones(
     offset: int = Query(default=0, ge=0),
     limit: int = Query(default=60, ge=1, le=100),
 ):
+    """Return a page of catalog phones ranked against the supplied filters."""
     preferences = {
         key: value
         for key, value in {
@@ -1052,6 +1082,7 @@ def phone_public_record(phone):
 
 @app.post("/phones/{phone_id}/rating")
 def rate_phone(phone_id: int, data: PhoneRatingInput):
+    """Update a phone's stored rating total and return its new average."""
     matches = df.index[df["Phone_ID"].astype(str) == str(phone_id)]
     if len(matches) == 0:
         raise HTTPException(status_code=404, detail="Phone not found.")
@@ -1101,6 +1132,7 @@ def rate_phone(phone_id: int, data: PhoneRatingInput):
 
 
 def rank_phone_matches(preferences, sort="model"):
+    """Score catalog phones by filter match, then order the closest results first."""
     numeric_columns = {
         "min_price": "_price_usd",
         "max_price": "_price_usd",
@@ -1131,6 +1163,7 @@ def rank_phone_matches(preferences, sort="model"):
             return frame[column].map(parse_ram_gb)
         return pd.to_numeric(frame[column], errors="coerce")
 
+    # Score each catalog phone using only the preferences the visitor supplied.
     for _, phone in df.iterrows():
         scores = []
         exact = bool(preferences)
@@ -1334,6 +1367,7 @@ def recommend_phone(phone_id: int, preferences: PhoneRecommendationInput):
 
 @app.post("/phones/predict-new")
 def predict_new_phone(phone_input: NewPhonePredictionInput):
+    """Validate a new phone, predict it, apply the price rule, and explain it."""
     input_values = phone_input.model_dump()
     consistency_error = prediction_input_consistency_error(input_values)
     if consistency_error:
@@ -1380,45 +1414,43 @@ def predict_new_phone(phone_input: NewPhonePredictionInput):
     )
     prediction = str(model.classes_[int(probabilities.argmax())])
     confidence = float(probabilities.max() * 100)
-    recommended_class_index = list(model.classes_).index("Recommended")
+    shap_contributions, explanation_base_probability = (
+        recommended_shap_contributions(candidate_features)
+    )
+    price_penalty_ratio = min(
+        1.0, price_benchmark / float(input_values["price_usd"])
+    )
+    # Attribute the post-prediction price multiplier to the price feature.
+    shap_contributions = {
+        feature: contribution * price_penalty_ratio
+        for feature, contribution in shap_contributions.items()
+    }
+    shap_contributions["Price_USD"] += (
+        price_penalty_ratio - 1
+    ) * explanation_base_probability
+
     factors = []
     for feature in MODEL_FEATURE_COLUMNS:
-        baseline_value = explanation_baselines[feature]
-        baseline_features = candidate_features.assign(
-            **{feature: baseline_value}
-        )
-        baseline_probabilities = adjust_recommendation_probabilities_for_price(
-            model.predict_proba(baseline_features)[0],
-            price_benchmark,
-            baseline_features.iloc[0]["Price_USD"],
-        )
-        baseline_probability = float(
-            baseline_probabilities[recommended_class_index]
-        )
-        impact = (
-            float(probabilities[recommended_class_index]) - baseline_probability
-        ) * 100
         value = candidate_features.iloc[0][feature]
-        label_association = training_label_association(feature, value)
+        if feature in {"Has_Fingerprint", "Has_Face_Unlock"}:
+            value = "Yes" if float(value) == 1 else "No"
         factors.append(
             {
                 "feature": feature,
                 "value": format_explanation_value(value),
-                "baseline_value": format_explanation_value(baseline_value),
                 "importance_percentage": model_feature_importance_by_name[
                     feature
                 ],
-                "impact_percentage_points": round(impact, 2),
-                "price_adjustment_included": feature == "Price_USD",
-                "training_label_recommendation_rate": label_association[
-                    "recommendation_rate"
-                ],
-                "training_label_phone_count": label_association["phone_count"],
-                "training_label_scope": label_association["scope"],
+                "shap_contribution_percentage_points": round(
+                    shap_contributions[feature] * 100, 2
+                ),
+                "price_adjustment_included": (
+                    feature == "Price_USD" and price_penalty_ratio < 1
+                ),
             }
         )
     factors.sort(
-        key=lambda factor: abs(factor["impact_percentage_points"]),
+        key=lambda factor: abs(factor["shap_contribution_percentage_points"]),
         reverse=True,
     )
     return {
@@ -1431,8 +1463,9 @@ def predict_new_phone(phone_input: NewPhonePredictionInput):
         },
         "price_benchmark_usd": round(price_benchmark, 2),
         "price_benchmark_source": price_benchmark_source,
-        "price_penalty_ratio": round(
-            min(1.0, price_benchmark / float(input_values["price_usd"])), 4
+        "price_penalty_ratio": round(price_penalty_ratio, 4),
+        "explanation_base_recommended_probability": round(
+            explanation_base_probability * 100, 2
         ),
         "random_forest_prediction": random_forest_prediction,
         "class_probabilities": {
@@ -1543,6 +1576,7 @@ def pdf_text(value):
 
 
 def build_phone_pdf(phones):
+    """Build a downloadable PDF in memory without writing a report file."""
     excluded_columns = {
         "US_MSRP_USD",
         "US_MSRP_SOURCE_URL",
@@ -1831,6 +1865,7 @@ def get_popular_phones(limit: int = Query(default=6, ge=1, le=20)):
 
 
 def admin_account_configured():
+    """Check whether the one allowed first-admin account has been created."""
     with get_auth_connection() as connection:
         return connection.execute("SELECT 1 FROM admin_account WHERE id = 1").fetchone() is not None
 
@@ -1842,6 +1877,7 @@ def get_admin_status():
 
 @app.post("/admin/signup", status_code=201)
 def admin_signup(data: AdminSignup):
+    """Create the first admin only; this route does not reset existing accounts."""
     if not valid_email(data.email):
         raise HTTPException(status_code=422, detail="Enter a valid email address.")
     salt = secrets.token_bytes(16)
